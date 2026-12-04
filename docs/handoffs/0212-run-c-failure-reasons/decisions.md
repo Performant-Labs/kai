@@ -71,3 +71,9 @@
 - **Hedged:** Mutations ran on a scratch copy, not the worktree, so production code stayed untouched. golangci-lint still cannot run here. The hook refused the issue-212 build-env prefix (named run 214), so I ran with no prefix and used no other run's environment.
 - **Evidence:** Mutation outputs: M1 `carries the raw HTML body` (DeepL 503 HTML case); M2 `carries the raw HTML body` (Gemini 503 HTML case); M3 `ClassifyEngineError = "engine", want "rate_limit"/"unavailable"`; M4 `contains a configured secret`. Restored copy `ok`. Full suite: Go 20 ok packages, frontend 895/895, release scripts ok.
 
+
+## A (anti-duplication gate, round 2) — 2026-12-04
+- **Decided:** PASS. The S rework changed four test files only; the production diff is the one cleared at ceb3d63. Re-read it against master: every failure stays an `engine.HTTPError` under `withText` (the `googleHTTPError` shape), `truncatedOutputError` is the one shared seam for the three LLM engines, kind tables live in each engine's file, and `translate` gained a comment only.
+- **Assumed:** The test-only claim rests on `git diff ceb3d63 HEAD` outside docs/handoffs touching only `*_test.go`.
+- **Hedged:** Provider mappings marked "to be verified" in comments are content questions, not structure; not judged here.
+- **Evidence:** `git diff master...HEAD` over the engine, enginelimits, translate, model and swiftbridge production files; grep for other `HTTPError{`/`withText(` users and for an existing canonical-status helper.
