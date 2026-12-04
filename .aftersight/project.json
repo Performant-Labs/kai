@@ -28,17 +28,18 @@
     ],
     "buildOutput": [
       "pkg/swiftbridge/*.a"
+    ],
+    "app": [
+      "frontend/**"
     ]
   },
   "mergeMode": "auto",
   "toolchain": "kai",
   "testSuites": {
     "unit": {
-      "filter": "none",
       "script": [
         "bash scripts/test-unit.sh"
-      ],
-      "timeoutMs": 900000
+      ]
     }
   },
   "handoffDirectory": "docs/handoffs",
