@@ -182,9 +182,7 @@ let translateRegistry = TranslateRegistry()
 actor SessionEntry {
   private let source: Locale.Language
   private let target: Locale.Language
-  // Issue #10: which strategy this entry's session is built for. A plain Bool, not a
-  // TranslationSession.Strategy, so the 26.4-only type is referenced only inside #available
-  // guards below and the file still compiles against older SDKs.
+  // Issue #10: which strategy this entry's session is built for.
   private let lowLatency: Bool
   private var session: TranslationSession?
 
@@ -204,12 +202,11 @@ actor SessionEntry {
     return s
   }
 
-  /// Builds this entry's session: with the fast strategy when asked and the OS has it (macOS
-  /// 26.4+, issue #10), else exactly today's default initializer (which an older OS, or the
-  /// setting off, keeps). The strategy is fixed per entry — a session is never reused across
+  /// Builds this entry's session: with the fast strategy when asked (issue #10), else the
+  /// default initializer. The strategy is fixed per entry — a session is never reused across
   /// strategies; the cache key holds the other side of that promise.
   private func makeSession() -> TranslationSession {
-    if lowLatency, #available(macOS 26.4, *) {
+    if lowLatency {
       return TranslationSession(installedSource: source, target: target, preferredStrategy: .lowLatency)
     }
     return TranslationSession(installedSource: source, target: target)
@@ -463,13 +460,12 @@ func kaiTranslateImpl(
 
     // Issue #10: the fast mode runs on the traditional language packs, which are downloaded
     // separately from the Apple Intelligence models. Before building a low-latency session,
-    // ask the strategy-aware availability (macOS 26.4+; an older OS keeps the default session
-    // below and the strategy is silently ignored). A pair that is not .installed would make the
+    // ask the strategy-aware availability. A pair that is not .installed would make the
     // session fail with notInstalled, so it is answered here as the fixed
     // low_latency_pack_missing code and nothing is translated: the Go engine falls back to the
     // slow mode for this call and tells the user how to install the pack. A pack downloaded
     // while the app runs is picked up by the next call — the check is per call, never cached.
-    if lowLatency, #available(macOS 26.4, *) {
+    if lowLatency {
       let fastAvailability = LanguageAvailability(preferredStrategy: .lowLatency)
       let status = await fastAvailability.status(from: sourceLang, to: targetLang)
       if status != .installed {

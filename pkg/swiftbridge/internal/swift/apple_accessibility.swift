@@ -34,12 +34,10 @@ public func kai_accessibility_request() -> Int32 {
   let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
   _ = AXIsProcessTrustedWithOptions(opts)
   // Additionally opens the settings pane so the user can tick the box right away.
-  if #available(macOS 13.0, *) {
-    if let url = URL(
-      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-    {
-      NSWorkspace.shared.open(url)
-    }
+  if let url = URL(
+    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+  {
+    NSWorkspace.shared.open(url)
   }
   bridgeFileLog(bridgeLogText("a11y.request_done"))
   return 0

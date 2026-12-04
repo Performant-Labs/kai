@@ -5,12 +5,10 @@ go 1.27.4
 ignore ./frontend
 
 require (
-	github.com/aiwaki/makc v0.2.0
 	github.com/anthropics/anthropic-sdk-go v1.75.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/ebitengine/purego v0.11.1
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/go-ole/go-ole v1.3.0
 	github.com/go-vgo/robotgo v1.0.2
 	github.com/mattn/go-sqlite3 v1.14.52
 	github.com/nicksnyder/go-i18n/v2 v2.6.1
@@ -43,6 +41,7 @@ require (
 	github.com/gen2brain/shm v0.2.2 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
+	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
