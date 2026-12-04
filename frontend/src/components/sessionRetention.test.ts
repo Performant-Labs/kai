@@ -106,7 +106,7 @@ describe('requested flag and Clear', () => {
     const body = src.slice(i, src.indexOf('\n    });', i));
     expect(body).toMatch(/setSource\(\s*text\s*,\s*'program'\s*\)/);
     // Since #200 the fill translates through the switch-aware wrapper, which calls doTranslate.
-    expect(body).toMatch(/translateWithSwitch\(\)/);
+    expect(body).toMatch(/translateWithSwitch\(\s*fill\.source\s*\)/);
   });
 });
 

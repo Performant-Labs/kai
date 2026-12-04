@@ -120,3 +120,11 @@
 - **Assumed:** CI's `make bindings` runs wails3 v3.0.0-beta.24 (`Makefile` tool-deps pin). The machine has beta.25, so the bindings were generated with `go run github.com/wailsapp/wails/v3/cmd/wails3`, the go.mod version (beta.24). The go.sum lines that `go run` added were reverted.
 - **Hedged:** five existing source-text tests pin the old no-argument call shapes (`onclick={translateWithSwitch}`, `translateWithSwitch()`). They fail now, and they are flagged for T in handoff-F.md, not edited. svelte-check cannot start in this environment (a TypeScript 7/6 install mismatch), so the window was compiled with `vite build` and not type-checked.
 - **Evidence:** `go test -vet=off ./internal/... ./pkg/... -count=1` all ok. `go test -vet=off . -run InputFillIsRegistered` ok. `pnpm --dir frontend test`: 903 passed and 5 failed, all 5 flagged source-shape tests. `history-gaps.test.sh` PASSED 10/10. `pnpm --dir frontend build` ok. Facts in unchanged code: `evidence.md`.
+
+## T (Phase 7, GREEN + Tier 2) — 2026-12-04
+- **Decided:**
+  - Repaired the 5 source-shape tests F flagged, changing only the literal call shape (and pinning the trigger word for the button and Cmd+Enter). No production code touched.
+  - Verdict PASS: `bash scripts/test-unit.sh` exits 0 (Go all ok, frontend 908/908, release and gap-tool script tests pass), root-package `InputFillIsRegistered` passes.
+- **Assumed:** svelte-check being unrunnable (TypeScript 7/6 mismatch) is an environment issue, not caused by this change; `vite build` compiled the window.
+- **Hedged:** the unbuilt action lines (window shown/hidden, engine toggled, screenshot start/cancel) are left to S against #128 item 1. #131 AC3 and #128 AC2 are hand checks, so the PR should use `Refs` for them.
+- **Evidence:** the two mutations (removing `ondblclick`, breaking `triggerWord`) made 2 and 1 tests fail, and were reverted. A prettier pass reformatted unrelated lines in `sessionRetention.test.ts`; that file was reset and given a one-line change.
