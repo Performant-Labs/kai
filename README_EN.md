@@ -14,7 +14,7 @@ A translation tool that lives in the system tray, with selection, screenshot and
 > Only the two global shortcuts above exist. There is also a copy key (`⌘+C` / `Ctrl+C`) that sends the selected text to the clipboard for the translator to read.
 
 - **Translation engines**: DeepL, Google, OpenAI, Baidu, Tencent, Youdao, plus macOS system translation. Google and system translation work out of the box; the rest require your own API key
-- **Translate on double Cmd+C** (macOS only, off by default; Settings → Shortcuts): press `⌘+C` twice within half a second in any app and Kai opens with what you copied, translated. It needs the macOS **Input Monitoring** permission (System Settings → Privacy & Security → Input Monitoring → turn on Kai; Kai asks when you switch the option on), only listens (your `⌘+C` is never delayed or changed), keeps no other keystroke, and never translates a copy made in a password manager or keychain app (1Password, Bitwarden, Dashlane, LastPass, Keychain Access, Passwords) or a copy the app marked as secret. Kai's own simulated copy is not counted. Windows: not yet
+- **Translate on double Cmd+C** (macOS only, off by default; Settings → Shortcuts): press `⌘+C` twice within half a second in any app and Kai opens with what you copied, translated. It needs the macOS **Input Monitoring** permission (System Settings → Privacy & Security → Input Monitoring → turn on Kai; Kai asks when you switch the option on), only listens (your `⌘+C` is never delayed or changed), keeps no other keystroke, and never translates a copy made in a password manager or keychain app (1Password, Bitwarden, Dashlane, LastPass, Keychain Access, Passwords) or a copy the app marked as secret. Kai's own simulated copy is not counted.
 - **Correct grammar and wording** (macOS only, needs Apple Intelligence, off by default; checkbox in the translate window's toolbar): before translating, Apple's on-device model fixes the grammar and word choice of the text in its own language (the regional variant is kept) and replaces mixed-in foreign words; the result pane lists what changed and a button translates the original instead. The text never leaves the Mac. The quality of its Mexican Spanish is not yet verified
 - **OCR**: macOS uses the system offline recognition (no install needed); local tesseract is optional. Region-capture trigger is macOS only
 - **UI language**: built-in Chinese / English, follows the system or switches in Settings
@@ -47,8 +47,7 @@ Notes:
 ## 3. Platform Support
 
 - **macOS**: full capabilities (system translation / system OCR / copy key / auto update)
-- **Windows**: online translation and OCR (requires local tesseract) work, copy key works, auto update works; system translation is not supported
-- Currently only macOS and Windows are supported; Linux is not supported
+- This fork (Performant-Labs/kai) supports macOS on Apple Silicon only; no Windows or Linux build is made or released
 
 ## 4. Repositories & Releases
 
@@ -65,7 +64,7 @@ Notes:
 
 ### Releases
 
-- **Stable release**: manually trigger the Release workflow with a version number; macOS / Windows are built and published
+- **Stable release**: manually trigger the Release workflow with a version number; macOS is built and published
 - **Nightly**: a `nightly` pre-release is built automatically every day
 - Build artifacts are downloaded from the GitHub Release and then published to CNB
 

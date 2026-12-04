@@ -1,19 +1,10 @@
 #!/bin/bash
 # 获取构建时间（UTC ISO 8601格式）
-# 支持 Mac/Linux/Git Bash/PowerShell
+# 支持 Mac/Linux
 
-# 尝试 date 命令（Mac/Linux/Git Bash）
+# 尝试 date 命令（Mac/Linux）
 if command -v date >/dev/null 2>&1; then
   TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)
-  if [ -n "$TIMESTAMP" ]; then
-    echo "$TIMESTAMP"
-    exit 0
-  fi
-fi
-
-# 尝试 PowerShell（Windows）
-if command -v powershell.exe >/dev/null 2>&1; then
-  TIMESTAMP=$(powershell.exe -NoProfile -Command "Get-Date -Format 'yyyy-MM-ddTHH:mm:ssZ'" 2>/dev/null)
   if [ -n "$TIMESTAMP" ]; then
     echo "$TIMESTAMP"
     exit 0

@@ -116,7 +116,7 @@ passed" in release notes must never be covering for "we chose to ship anyway".
 | --- | --- | --- | --- |
 | macOS arm64 | Yes | Yes (built and run on Apple Silicon) | **Yes** |
 | macOS amd64 | Yes | No | No |
-| Windows amd64 / arm64 | Yes | No | No |
+| Windows | No (removed 2026-12-03: Kai is macOS only) | No | No |
 | Linux | Commented out | No | No |
 
 Do not ship a binary for a platform nobody here ran. Add a row's "Shipped" only after someone
@@ -219,8 +219,9 @@ promise auto-update.
    time.
 
 **`.github/workflows/release.yml` is not used for this fork's releases** (see "Automated release (draft)" below for the one that is). It is upstream's,
-kept unedited so upstream changes still merge cleanly. It builds four platforms on billed
-hosted runners (three of which this fork does not ship), expects CNB, PostHog and
+kept close to upstream's so upstream changes still merge, except that its Windows jobs were removed
+on 2026-12-03 (Kai is macOS only). It builds two macOS targets on billed hosted runners (one of
+which, amd64, this fork does not ship), expects CNB, PostHog and
 signing secrets this fork does not have (empty tokens would be baked into the binary), and its
 release step targets a channel no installed app watches. Revisit it if this fork gains a
 Developer ID and a working update channel.

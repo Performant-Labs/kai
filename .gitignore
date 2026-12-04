@@ -3,7 +3,8 @@ bin
 frontend/dist
 frontend/node_modules
 build/linux/appimage/build
-build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# Windows is not built (Kai is macOS only, 2026-12-03); `wails3 update build-assets` still regenerates this
+build/windows/
 # 移动端生成文件（每台机器不同；overlay 含绝对路径）
 build/ios/xcode/overlay.json
 build/ios/xcode/gen/

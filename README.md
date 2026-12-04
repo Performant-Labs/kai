@@ -45,8 +45,7 @@
 ## 3. 平台说明
 
 - **macOS**：完整能力（系统翻译 / 系统 OCR / 复制键 / 自动更新）
-- **Windows**：在线翻译与 OCR（需本机装 tesseract）可用，复制键可用，自动更新可用；系统翻译不支持
-- 当前仅支持 macOS 与 Windows，不支持 Linux
+- 本仓库（Performant-Labs/kai）仅支持 macOS（Apple Silicon），不构建也不发布 Windows 或 Linux 版本
 
 ## 4. 仓库与发布
 
@@ -63,7 +62,7 @@
 
 ### 发布
 
-- **正式发布**：手动触发 Release 工作流并输入版本号，macOS / Windows 双平台构建并发布
+- **正式发布**：手动触发 Release 工作流并输入版本号，构建 macOS 版本并发布
 - **每日构建（Nightly）**：每日自动构建 `nightly` 预发布版本
 - 构建产物从 GitHub Release 下载，再发布到 CNB
 
