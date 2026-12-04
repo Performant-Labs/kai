@@ -6,6 +6,46 @@ Run A of epic #198 (wave 1). One pipeline run, one PR.
 
 **Needs from the owner:** none. #163 is the ADR (progress and cancel) this run records and follows.
 
+## Scope and decisions (amended 2026-12-04 after the architecture review BLOCK)
+
+This run stays inside its declared area: `TranslateWindow.svelte`, its key handler, the frontend utils it uses (`frontend/src/utils/*`), translate-window i18n, and their tests. Runs C (#212, `internal/engine/*`, the Swift bridge) and E (#215, `main.go` window options, `internal/hotkey`) are running at the same time and own their files. Do not edit any Go file, Swift file, `main.go`, `main_about.go`, `ScreenshotWindow.svelte`, `scripts/test-unit.sh` or `.github/workflows/*`.
+
+**In scope**
+- #129 for text translation requests: a visible Stop control while a request runs, and Esc. Stopping ends the wait in the window at once, cancels the request through the existing request-id cancel path the backend already has, and writes no History row.
+- #132, frontend only. The Edit menu already exists (main_about.go:21 installs Wails' DefaultApplicationMenu, which on darwin includes Edit > Select All), so no Go change and no new menu.
+- #133, #170 and #168 as written below, with the decisions in this section.
+- ADR #163: cite it as "ADR-0001 (#163)" in code comments where this run follows it, and close #163 in the PR. Follow it in what this run builds: no new timers, and a cancel is never shown as a failure. Removing the remaining backend timers is NOT part of this run.
+
+**Out of scope (the PR says `Refs #129`, not Closes, and the run opens one follow-up issue for these)**
+- Cancelling screenshot capture and OCR (internal/translate/service.go:786 and :1112-1118, internal/engine/ocr_tesseract.go, internal/hotkey, ScreenshotWindow.svelte).
+- A Stop for the grammar correction (CorrectSource has no request id; internal/translate/correct.go:47).
+- Removing the fixed 30 s backend timeouts.
+
+**Cancel semantics (#129 + #170 section 7)**
+- Request-level cancel: end the wait in the window by extracting, once, the abandon steps that `clearInput` and `applyHistoryUse` already repeat, and call that one helper from all three places. Restore the previous-result snapshot and show the toast with the existing `translate.cancelled` key.
+- Per-engine cancel: keep the settle bookkeeping (which engines have reported) separate from the displayed results. `requestSettled(started, results)` must never be left waiting on an engine whose displayed entry was removed: that is the endless spinner #129 forbids.
+- Snapshot and restore live in `utils/resultPane.ts` as pure helpers.
+- A chunked (#109) request that is cancelled part-way restores the pre-request result: #170 section 7 wins over keeping partial chunks.
+- A cancelled engine's status dot is neutral grey with the tooltip "Cancelled" (i18n key in both locales), never the red failure dot.
+
+**Counts (#168 + #170)**
+- One count helper, in `utils/tokenize.ts`, on its existing segmentation rule: characters are grapheme clusters (emoji, astral and combining marks count as one), and each CJK character is one word. One linear pass.
+- One count line per pane (characters and words), updated at #170's 1 s cadence.
+
+**Toolbars (#168)**: extend the existing source footer (TranslateWindow.svelte around :1878-1985) and the result header's Copy (around :2060-2083). No second toolbar with duplicate Clear or Copy buttons. #168's lines about contenteditable and undo are obsolete since #144 and #118: ignore them.
+
+**Undo after swap (#170 section 11)**: extend `utils/sourceHistory.ts` so a step can carry an optional language pair; undo and redo call `persistLangs` and never teach the variant store. No separate pair stack in the component.
+
+**Keys**: Cmd+A and Esc go in the `onWindowKeydown` chain (around :571-587), each with a pure matcher in utils (the `settingsShortcut.ts` pattern). No `onkeydown` on the textareas. Select-all-on-focus uses onfocus/onmouseup.
+
+**#133**: put the "move" rule beside `backShownFor` in `backTranslation.ts` and the button in the same row as back-translation copy. Write the text through `setSource(text, 'program')`. Factor the paste path's `autoTranslateDelay` call into one helper instead of a third copy. Extend `mountedBackTranslationCopy.test.ts`.
+
+**ADRs**: ADRs in this repo are GitHub issues cited in comments. Do not create a docs/adr folder. #170's "ADR-0002" uses the old private repository's numbering; this repo's ADR-0002 is #152 (PR titles) and is not edited.
+
+**Tests T must rewrite on purpose** (they pin behaviour this run changes): `sourceUndo.test.ts:375-391`, `sourceHistory.test.ts:288-304`, `noTimeLimit.test.ts:80-83` and `:104-110`, and `resultPaneSettle.test.ts`.
+
+**PR body**: `Closes #132`, `Closes #133`, `Closes #170`, `Closes #168`, `Closes #163`, `Refs #129` (with the follow-up issue's number), `Refs #198`. #132 also needs the hand check in the installed app; if it is not done before merge, use `Refs #132` instead.
+
 ## Stories
 
 - [ ] #129 The user cannot stop a running translation
