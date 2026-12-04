@@ -21,12 +21,17 @@ This run stays inside its declared area: `TranslateWindow.svelte`, its key handl
 - A Stop for the grammar correction (CorrectSource has no request id; internal/translate/correct.go:47).
 - Removing the fixed 30 s backend timeouts.
 
-**Cancel semantics (#129 + #170 section 7)**
-- Request-level cancel: end the wait in the window by extracting, once, the abandon steps that `clearInput` and `applyHistoryUse` already repeat, and call that one helper from all three places. Restore the previous-result snapshot and show the toast with the existing `translate.cancelled` key.
-- Per-engine cancel: keep the settle bookkeeping (which engines have reported) separate from the displayed results. `requestSettled(started, results)` must never be left waiting on an engine whose displayed entry was removed: that is the endless spinner #129 forbids.
-- Snapshot and restore live in `utils/resultPane.ts` as pure helpers.
+**Cancel semantics (#129 + #170 section 7)** (round 2, after the second A review)
+- **The Stop control is the existing one.** The request-level Stop is #109's existing Cancel (TranslateWindow.svelte around :1951-1960); the per-engine Stop is the existing per-engine Cancel (around :2153-2160). Point both at the new stop path, and have Esc call the same request-level handler. Do not add a second button.
+- **The cancel record.** A cancel is recorded per request, apart from `results`: one set of the engines the user cancelled, kept beside `started` by pure helpers in `utils/resultPane.ts`. A click marks the engine at once; it does not wait for the backend's payload. The record lasts until the next request or Clear. It is read by:
+  - `requestSettled` / `allReported`: a cancelled engine counts as reported.
+  - `statusDot` / `statusDots`: a cancelled engine is the existing `'cancelled'` state (the hollow `--app-muted` ring and the existing `translate.engineCancelled` key). No new i18n key and no filled-grey style (filled grey is the pending dot).
+  - `paneState`: a cancelled engine is never `'loading'`, `'failed'` or `'cancelled'`. It shows its restored entry (`'result'`), or the idle pane when it had none.
+  - The result handler (`offResult`): a late payload for a cancelled engine, partial chunks included, updates only the record and never touches `results`.
+- **The snapshot.** When a request starts, `doTranslate` snapshots every pane input it resets: `results`, `edited`, `retrans`, `usedCorrection`, `requested`, `requestedThisRun` and `requestedTo`. A request-level Stop restores all of them, so "blank if there was none" is the idle pane, then shows the toast with the existing `translate.cancelled` key. A per-engine cancel restores only that engine's `results` and `edited` entries. When `doTranslate` replaces a request that is still running (ADR-0001 decision 4), it keeps the replaced request's snapshot and does not snapshot that request's half-filled results.
+- **Ending the wait.** Extract, once, the abandon steps that `clearInput` and `applyHistoryUse` already repeat, and call that one helper from all three places (Stop, Clear, history Use).
 - A chunked (#109) request that is cancelled part-way restores the pre-request result: #170 section 7 wins over keeping partial chunks.
-- A cancelled engine's status dot is neutral grey with the tooltip "Cancelled" (i18n key in both locales), never the red failure dot.
+- The request is cancelled through the existing request-id cancel path in the backend, and writes no History row.
 
 **Counts (#168 + #170)**
 - One count helper, in `utils/tokenize.ts`, on its existing segmentation rule: characters are grapheme clusters (emoji, astral and combining marks count as one), and each CJK character is one word. One linear pass.
@@ -42,7 +47,7 @@ This run stays inside its declared area: `TranslateWindow.svelte`, its key handl
 
 **ADRs**: ADRs in this repo are GitHub issues cited in comments. Do not create a docs/adr folder. #170's "ADR-0002" uses the old private repository's numbering; this repo's ADR-0002 is #152 (PR titles) and is not edited.
 
-**Tests T must rewrite on purpose** (they pin behaviour this run changes): `sourceUndo.test.ts:375-391`, `sourceHistory.test.ts:288-304`, `noTimeLimit.test.ts:80-83` and `:104-110`, and `resultPaneSettle.test.ts`.
+**Tests T must rewrite on purpose** (they pin behaviour this run changes): `frontend/src/components/sourceUndo.test.ts:375-391`, `frontend/src/utils/sourceHistory.test.ts:288-304`, `frontend/src/components/noTimeLimit.test.ts:80-83` and `:104-110`, `frontend/src/utils/resultPane.test.ts:351-389` (the #109 contract that the dot, pane state and settle rule all read the result entry), `frontend/src/components/resultPaneSettle.test.ts:23-26` (the `statusDots(...)` call changes), and `frontend/src/utils/resultPaneSettle.test.ts:45-51` (a cancelled engine counts as reported).
 
 **PR body**: `Closes #132`, `Closes #133`, `Closes #170`, `Closes #168`, `Closes #163`, `Refs #129` (with the follow-up issue's number), `Refs #198`. #132 also needs the hand check in the installed app; if it is not done before merge, use `Refs #132` instead.
 
