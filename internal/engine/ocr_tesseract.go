@@ -266,9 +266,6 @@ func CaptureScreenshot() ([]byte, error) {
 	case "linux":
 		// ImageMagick import captures the full screen
 		cmd = exec.Command("import", "-window", "root", path)
-	case "windows":
-		// TODO(M6): use a built-in tool, e.g. powershell calling ScreenCapture
-		return nil, ErrNoScreenshot
 	default:
 		return nil, ErrNoScreenshot
 	}

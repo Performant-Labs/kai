@@ -81,16 +81,16 @@ func TestSessionCacheKeyIncludesStrategy(t *testing.T) {
 		t.Error("TranslationSessionCache's key must append the strategy (a \"#0\"/\"#1\" suffix via strategyKey), so one session is cached per (pair, strategy)")
 	}
 	if !strings.Contains(src, "lowLatency: Bool") {
-		t.Error("SessionEntry must hold the strategy as a plain lowLatency: Bool (the 26.4-only TranslationSession.Strategy type is touched only inside #available guards, so older SDKs still compile the file)")
+		t.Error("SessionEntry must hold the strategy as a plain lowLatency: Bool (the 26.4-only TranslationSession.Strategy type is not stored on the entry)")
 	}
 }
 
 // TestLowLatencyPackCheck: before translating with the fast strategy the bridge must ask
 // LanguageAvailability(preferredStrategy: .lowLatency) and answer the fixed
 // low_latency_pack_missing code when the pair is not installed (issue #10) — a code, never
-// copy, so the Go side can fall back to the slow mode for this call. The strategy switch itself
-// is macOS 26.4+ (docs/research/apple-translation-speed-grok-2026-09-30.md): an older OS keeps
-// the default session instead of failing.
+// copy, so the Go side can fall back to the slow mode for this call. The strategy switch is
+// macOS 26.4+ (docs/research/apple-translation-speed-grok-2026-09-30.md) and Kai's minimum is
+// macOS 27, so no #available guard is left around it.
 func TestLowLatencyPackCheck(t *testing.T) {
 	src := readSwift(t, "apple_translate.swift")
 	body := cdeclBody(t, src, "kai_translate_strategy")
@@ -100,8 +100,8 @@ func TestLowLatencyPackCheck(t *testing.T) {
 	if !strings.Contains(body, "BRIDGE_ERR_LOW_LATENCY_PACK_MISSING") {
 		t.Error("a not-installed pair must be reported as the fixed low_latency_pack_missing code")
 	}
-	if !strings.Contains(body, "#available(macOS 26.4, *)") {
-		t.Error("the strategy switch is macOS 26.4+; an older OS must fall back to the default session, not fail")
+	if strings.Contains(body, "#available(macOS 26") {
+		t.Error("Kai's minimum is macOS 27: the strategy switch needs no #available(macOS 26.x) guard")
 	}
 }
 

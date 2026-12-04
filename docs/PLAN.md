@@ -3,6 +3,8 @@
 > 参考 [Bob](https://github.com/ripperhe/Bob) 与 [Easydict](https://github.com/tisfeng/Easydict)
 > 一款 macOS 为主、兼容 Windows 的划词 / 截图 / 输入翻译 + OCR 桌面工具。
 > 技术栈：**Wails 3 (Go) + Vue 3 + TypeScript 7 + Naive UI**
+>
+> 注（2026-12-03）：这是上游的原始规划。本仓库（Performant-Labs/kai）只支持 macOS 27 及以上（Apple Silicon），下文中的 Windows 相关内容已不再适用。
 
 ---
 

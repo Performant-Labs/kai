@@ -33,9 +33,7 @@ public func kai_window_set_webview_background(_ window: UInt, _ r: Int32, _ g: I
   // No public API draws a WKWebView without its background; this key is the long-standing private
   // property Wails itself uses for a transparent web view.
   web.setValue(false, forKey: "drawsBackground")
-  if #available(macOS 12.0, *) {
-    web.underPageBackgroundColor = colour
-  }
+  web.underPageBackgroundColor = colour
   nsWindow.backgroundColor = colour
   return 1
 }

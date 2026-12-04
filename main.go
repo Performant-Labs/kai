@@ -30,7 +30,6 @@ import (
 	"cnb.cool/dtapp/kai/internal/service"
 	"cnb.cool/dtapp/kai/internal/settings"
 	"cnb.cool/dtapp/kai/internal/translate"
-	"cnb.cool/dtapp/kai/internal/webview"
 	"cnb.cool/dtapp/kai/pkg/swiftbridge"
 	kupdater "cnb.cool/dtapp/kai/pkg/wails-updater-providers"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -394,10 +393,6 @@ func main() {
 			},
 		},
 	}
-	// Windows-specific: inject WebView2 browser arguments (GPU fallback to avoid sporadic 80010108).
-	// AdditionalBrowserArgs is a Windows-only field of application.Options, so webview.ApplyOptions
-	// sets it per platform (a no-op on non-Windows).
-	webview.ApplyOptions(&appOpts)
 	app = application.New(appOpts)
 	appSvc.SetApp(app) // Inject app uniformly into the domain services and wrappers held inside AppService
 	// Wrapper instances bound directly on the main.go side (a different set from the ones inside
