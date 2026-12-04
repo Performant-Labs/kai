@@ -1,0 +1,55 @@
+# Decisions: Run B: history (#214: #131, #128)
+
+## A (architecture review, up front) — 2026-12-04T14:16:04-0700
+- **Decided:** PASS, with 8 warn findings and no blocks (see `handoff-A.md`). The run has no survey, so the Reuse & Analogous-Feature map in `handoff-A.md` serves as the map for this run.
+  - #128 extends kai.log through `slog`, using the issue #16 pattern: an i18n message, literal ASCII attribute keys and `buildinfo.LogAttrs()`. There is no new log, store or analytics path.
+  - The trigger travels on `model.TranslateRequest`. An action that happens only in the window reaches kai.log through a `TranslateWrapper` `Report*` method that takes a sanitized fixed word.
+  - The history line is written in `saveHistory` alone, which also takes the request id and the returned row id. The auto skip reasons are logged in `auto_history.go`. The history.db schema does not change.
+  - #131 adds a row `ondblclick` that calls the existing `use()` in `HistoryList.svelte`, and the buttons are guarded against `dblclick` bubbling.
+- **Assumed:**
+  - The story issues #131 and #128, as the brief names them, are the plan's authority.
+  - No design phase ran (there is no handoff-D.md in the run directory), so #131 has no approved restyle of the "Use" button.
+- **Hedged:**
+  - The codebase is inconsistent about attribute keys: 33 call sites localize them and 28 use literal keys. So the literal-key rule for #128 is a warn and not a block.
+  - Whether the AC's "request line for each trigger" for auto is met at commit or drop time is left to T and S.
+  - Where the gap tool goes (a `scripts/` script or a `docs/` recipe) depends on the write boundary. This review did not check that boundary.
+- **Evidence:** I read the following:
+  - `brief.md`, and issues #131 and #128 through `gh issue view`.
+  - `internal/translate/service.go` (1-140, 215-300, 495-710, 1150-1194), `auto_history.go` and `source_switch.go:60-100`.
+  - `internal/service/translate_wrapper.go` and `translate_wrapper_skip_test.go:1-50`.
+  - `internal/logutil/logutil.go`, `internal/analytics/analytics.go:1-80`, `internal/i18n/i18n.go:60-160` and `logs_content_guard_test.go`.
+  - `internal/historystore/schema.sql` and `query.sql`.
+  - `frontend/src/components/HistoryList.svelte:180-300, 405-480`, `HistoryScreen.svelte`, `TranslateWindow.svelte:1160-1290` and `frontend/src/runtime/frontendLog.ts`.
+  - `main.go:880-940`, and the grep counts of localized against literal slog attribute keys.
+
+## A (architecture review, up front, this round) — 2026-12-04T15:06:00-0700
+- **Decided:** PASS, with 11 warn findings and no blocks (see `handoff-A.md`, rewritten this round). This pass replaces the earlier uncommitted `handoff-A.md` draft and its entry above. As before, the Reuse & Analogous-Feature map in `handoff-A.md` serves as this run's map.
+  - #128 extends kai.log through `slog`, in the #16 pattern: an i18n message, literal ASCII attribute keys and `buildinfo.LogAttrs()`. There is no new log, store or analytics path.
+  - The trigger travels on `model.TranslateRequest`. The window carries it from each call site to the request the way `nextAuto` is carried. A fill's source reaches the window by changing `EventInputFill`'s payload to a struct, in the `HistoryUsePayload` pattern. The registration and both emit sites change together. There is no second fill event and no matching by timing.
+  - The history line is written in `saveHistory` only. That covers all four of its callers, including the single-engine `Translate`, which gets a `newRequestID()`. It takes the request id and returns its outcome. The auto skips are logged in `auto_history.go`. The window's own declined commit reaches kai.log through one `TranslateWrapper` `Report*` method, which sanitizes the request id with its own check. The history.db schema does not change.
+  - There is one per-engine result logger, extended from `logEngineEnded`, and one request-line helper, shared by both fan-outs.
+  - #131 adds a row `ondblclick` that calls the existing `use()`, with the buttons (including "show more") guarded against `dblclick` bubbling.
+- **Corrected from the earlier draft:**
+  - The window, config and engine wrappers log only failures today. They are the seams for the new action lines, not existing action logging.
+  - The locale path is `internal/i18n/locales/split/{en-US,zh-CN}/logs.json`.
+  - `saveHistory` has four callers, not three.
+- **Assumed:**
+  - Issues #131 and #128, as the brief names them, are the plan's authority.
+  - No design phase ran (there is no handoff-D.md), so #131 has no approved restyle of the "Use" button.
+  - The history.db path is `~/.kai/data/history.db`, per the `main.go:145-146` comment.
+- **Hedged:**
+  - Attribute keys are mixed in the codebase (33 localized call sites against at least as many literal ones), so the literal-key rule is a warn.
+  - Whether the auto "request line for each trigger" is met at commit or drop time is left to T and S.
+  - Whether the short text hash needs a key, or can be dropped, is left to S against #128.
+  - Not verified: whether the F stage's write boundary allows the regenerated `frontend/bindings/**`. It is covered only by `pathSets.app`, the CI bindings-drift gate requires it, and no commit since `bfcc956` has changed it. This is flagged as warn #10.
+- **Evidence:** I read the following:
+  - `brief.md`, and issues #131 and #128 through `gh issue view`.
+  - The release's `architecture-reviewer.md`, `workflow-coding-pipeline.md` (the phase table), `pipeline-conventions.md` §1 and `architecture/design-patterns.md` (severity rules).
+  - `internal/translate/service.go` (215-300, 495-715, 780-830, 985-1060, 1140-1194), `auto_history.go` and `source_switch.go:60-95`.
+  - `internal/service/translate_wrapper.go` and `translate_wrapper_skip_test.go:1-60`, plus `config_wrapper.go:95-125` and grep of the window and engine wrappers.
+  - `internal/model/model.go:234-265`, `internal/events/events.go`, `main.go:85-102,143-150` and `internal/hotkey/manager.go:195-320`, plus grep for the hotkey log lines.
+  - `internal/logutil/logutil.go` and `internal/settings/service.go:90-130,288-294`.
+  - `internal/historystore/query.sql`, `query.sql.go:99` and `store.go:80`.
+  - `internal/i18n/locales/split/*/logs.json` and `logs_content_guard_test.go`.
+  - `frontend/src/components/HistoryList.svelte:180-537` and `TranslateWindow.svelte` (130-150, 590-602, 855-960, 1150-1300), plus `translateProgress.ts:31-35`.
+  - `.aftersight/project.json`, `Makefile` (bindings target and pin), `.github/workflows/push.yml:142-155`, and `git log` of `frontend/bindings` since `bfcc956`.
