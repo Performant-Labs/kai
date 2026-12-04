@@ -56,3 +56,9 @@ Run: `0210-run-d-release-path-36-31` · worktree `.worktrees/issue-0210-run-d-re
   - `bash -n scripts/release-local.sh` is clean.
   - `evidence.md` has 6 source facts.
   - The hook refused the run-210 build-env prefix, claiming run 214, so the suite ran without a prefix.
+
+## T — verify GREEN + Tier 2 (Phase 7) — 2026-12-04
+- **Decided:** GREEN with no blocking issue. `bash scripts/test-unit.sh` exits 0 (Go 20 packages, frontend 895/895, release scripts PASS), all 26 `#210/` checks ok. Seven one-at-a-time mutations in a scratch copy each fail the named test, so the tests pin behavior. I changed no test and no production code.
+- **Assumed:** a static check over the repo files is the right tier for the final suite, as in Phase 4. The GitHub anchor `#signing-and-what-it-costs-users` resolves to the `## Signing, and what it costs users` heading (GitHub drops the comma).
+- **Hedged:** I did not verify that the app builds or launches on the hosted `xcode-27` image, or that `/Applications/Xcode_27.1.app` exists there. Actions cannot run here. The first tag push or a manual run after merge shows it. I did not judge the prose quality of the failed-build guidance (S's job).
+- **Evidence:** re-ran F's commands (suite, actionlint with CI's flags, `bash -n`) and got F's results. `git status` is clean after the suite. Compared all 6 `evidence.md` excerpts to source: verbatim. Grep for stale names found none outside upstream's `release.yml` and the unrelated `dry_run_plan`. The hook refused the run-210 build-env prefix (it maps the session to run 214), so I ran without a prefix.
