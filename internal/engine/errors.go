@@ -15,7 +15,8 @@ import (
 // wrap on the way up (callEngine's "%s(%s): %w", WithSecrets) has to keep the chain.
 
 // ErrUnsupportedPair marks a failure that means "this engine cannot translate this language pair":
-// an unsupported target (unsupportedTargetError) and the Apple bridge's no_source_lang. It is a
+// an unsupported target (unsupportedTargetError) and the Apple bridge's no_source_lang and
+// unsupported_pair (the Translation framework's pair cases, issue #201). It is a
 // marker, not a message: every site wraps it with withText so the user reads that site's own
 // localized text, never this string.
 var ErrUnsupportedPair = errors.New("language pair not supported")

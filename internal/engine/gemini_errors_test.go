@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -99,5 +100,23 @@ func TestGeminiConstructorFailureIsNotConfigured(t *testing.T) {
 	_, got := stub.Translate(context.Background(), model.TranslateRequest{Text: "Hello", From: model.EN, To: model.ZH})
 	if kind := translate.ClassifyEngineError(got); kind != model.ErrorKindNotConfigured {
 		t.Errorf("ClassifyEngineError = %q, want %q (error text %q)", kind, model.ErrorKindNotConfigured, got)
+	}
+}
+
+// The SDK's own constructor failure (genai.NewClient) is a configuration problem too: with an HTTP
+// client but no API key (and none in GOOGLE_API_KEY / GEMINI_API_KEY), the Gemini API backend
+// refuses to build a client, and NewGemini reports it as not configured (wrapping ErrAPIKey).
+func TestGeminiSDKClientFailureIsNotConfigured(t *testing.T) {
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	_, err := engine.NewGemini(&engine.EngineConfig{Engine: "gemini", HTTPClient: &http.Client{}})
+	if err == nil {
+		t.Fatal("NewGemini with no API key returned no error")
+	}
+	if !errors.Is(err, engine.ErrAPIKey) {
+		t.Errorf("NewGemini error %q does not wrap ErrAPIKey", err)
+	}
+	if kind := translate.ClassifyEngineError(err); kind != model.ErrorKindNotConfigured {
+		t.Errorf("ClassifyEngineError = %q, want %q (error text %q)", kind, model.ErrorKindNotConfigured, err)
 	}
 }
