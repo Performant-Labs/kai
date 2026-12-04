@@ -80,3 +80,9 @@ Run: `0210-run-d-release-path-36-31` · worktree `.worktrees/issue-0210-run-d-re
 - **Assumed:** a full `test-unit.sh` re-run is unnecessary, since the diff is one removed shell assertion and no Go or frontend code changed.
 - **Hedged:** the hosted `xcode-27` build is still unrun; that is a coverage hole for the first post-merge run, as S noted.
 - **Evidence:** `bash scripts/release.test.sh` after the edit: exit 0, 0 FAIL, 25 `ok   #210/`; `bash -n` clean; `git diff scripts/release.test.sh` shows exactly one deleted line.
+
+## A - anti-duplication gate, round 2 (Phase 7) - 2026-12-04
+- **Decided:** PASS. The diff base 8e1027f to head 6585b9e still changes only the five files extended in place, with no added file. The only change since round 1 is T's deletion of one duplicate-signal assertion in `scripts/release.test.sh`, which reduces duplication.
+- **Assumed:** the round-1 warns (block-local helpers `rk_perms` and `rk_val`, artifact name `-adhoc`) still stand as warns and need no change.
+- **Hedged:** I did not run the workflow or review the doc prose (S's job).
+- **Evidence:** `git diff 9d40a3e HEAD --stat` outside `docs/handoffs` shows only `scripts/release.test.sh` (1 deletion); `git diff --stat` from the merge base shows the same five files as round 1.
