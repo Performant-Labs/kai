@@ -29,7 +29,7 @@
 		<key>CFBundleVersion</key>
 		<string>0.0.1</string>
 		<key>LSMinimumSystemVersion</key>
-		<string>12.0.0</string>
+		<string>27.0</string>
 		<!-- LSUIElement removed (issue #165): see build/darwin/Info.plist's comment — this must
 		     stay in sync with main.go's Mac.ActivationPolicy (ActivationPolicyRegular). -->
 		<key>NSAppTransportSecurity</key>
