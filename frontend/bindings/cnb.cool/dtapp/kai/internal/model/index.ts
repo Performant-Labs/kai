@@ -5,7 +5,8 @@ export {
     BackTranslateStatus,
     ContextTranslateStatus,
     CorrectionStatus,
-    Language
+    Language,
+    Trigger
 } from "./models.js";
 
 export type {

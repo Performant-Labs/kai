@@ -1,6 +1,11 @@
 package service
 
 import (
+	"encoding/json"
+	"log/slog"
+	"sort"
+	"strings"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"cnb.cool/dtapp/kai/internal/events"
@@ -101,6 +106,7 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	}
 	langChanged := cur.Language != cfg.Language
 	themeChanged := cur.Theme != cfg.Theme
+	before := settingsFields(cur)
 	cur.Language = cfg.Language
 	cur.Theme = cfg.Theme
 	cur.DefaultTo = cfg.DefaultTo
@@ -117,8 +123,14 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 	cur.FontSize = settings.NormalizeFontSize(cfg.FontSize)
 	cur.CopyKeySnapshot = cfg.CopyKeySnapshot
 	cur.AnalyticsEnabled = cfg.AnalyticsEnabled
+	changed := changedFields(before, settingsFields(cur))
 	if err := w.settingsSvc.Save(); err != nil {
 		return err
+	}
+	// A settings change is one of the user actions kai.log records (issue #128): the JSON names of
+	// the keys that changed, never their values (a key can hold a secret).
+	if len(changed) > 0 {
+		slog.Info(i18n.T("log.user_action"), "action", "settings_changed", "keys", strings.Join(changed, ","))
 	}
 	// After hotkey config sync, re-register directly so saving takes effect immediately
 	if w.hotkeyMgr != nil {
@@ -145,6 +157,40 @@ func (w *ConfigWrapper) SaveConfig(cfg *settings.Settings) error {
 		w.emitEvent(events.EventFontSizeChanged, cur.FontSize)
 	}
 	return nil
+}
+
+// settingsFields is the settings as their JSON keys and encoded values, for changedFields. A
+// settings value that cannot be encoded gives nothing, so a change to it is not named.
+func settingsFields(cfg *settings.Settings) map[string]string {
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return nil
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		out[k] = string(v)
+	}
+	return out
+}
+
+// changedFields names, sorted, the keys whose value differs between before and after. It returns
+// names only: the values stay here. Without both sides it names nothing.
+func changedFields(before, after map[string]string) []string {
+	if before == nil || after == nil {
+		return nil
+	}
+	var keys []string
+	for k, v := range after {
+		if old, ok := before[k]; !ok || old != v {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // GetDoubleCopyStatus reports the double Cmd+C listener's state for the Settings page: "off",

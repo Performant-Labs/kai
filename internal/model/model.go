@@ -246,7 +246,32 @@ type TranslateRequest struct {
 	// text has stopped changing (translate.Service.CommitAutoHistory), so a sentence typed over
 	// several pauses leaves one row, not one per pause.
 	Auto bool `json:"auto,omitempty"`
+	// Trigger names what started the request (issue #128), so kai.log can say it: the window sets
+	// it at each of its ways in, and the screenshot flows set their own. It is a fixed word (the
+	// Trigger* constants); the backend logs anything else as invalid, never as sent. It is
+	// independent of Auto, which only decides when the history is written.
+	Trigger Trigger `json:"trigger,omitempty"`
 }
+
+// Trigger is what started a translation request (issue #128). The values are the wire format: the
+// window sends them in TranslateRequest.Trigger, a fill names its source with one
+// (events.InputFillPayload), and kai.log writes them as trigger=<word>.
+type Trigger string
+
+const (
+	TriggerButton                Trigger = "button"                 // the Translate button
+	TriggerCmdEnter              Trigger = "cmd_enter"              // the Cmd+Enter shortcut
+	TriggerAuto                  Trigger = "auto"                   // translate-as-you-type, after a pause (issue #57)
+	TriggerCopyKey               Trigger = "copy_key"               // the hotkey's copy-key capture of the selection
+	TriggerAutoClipboard         Trigger = "auto_clipboard"         // the hotkey's auto-clipboard read
+	TriggerDoubleCopy            Trigger = "double_copy"            // a double Cmd+C (issue #199)
+	TriggerPaste                 Trigger = "paste"                  // a paste or drop that switched the pair (issue #200)
+	TriggerDetectedSource        Trigger = "detected_source"        // a result that named another source language (issue #161)
+	TriggerSwap                  Trigger = "swap"                   // the swap-languages button (issue #13)
+	TriggerOriginal              Trigger = "original"               // "translate the original" instead of its correction (issue #208)
+	TriggerScreenshot            Trigger = "screenshot"             // a screenshot translation
+	TriggerScreenshotRetranslate Trigger = "screenshot_retranslate" // a screenshot retranslated after a language change
+)
 
 // Engine failure categories (TranslateResult.ErrorKind, issues #42 and #96). They live here, not
 // in translate, because engine.HTTPError.Kind names one and engine cannot import translate. The

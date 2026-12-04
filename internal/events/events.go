@@ -31,8 +31,8 @@ const (
 	// EventHotkeysChanged is broadcast after hotkeys re-register, payload: []string
 	EventHotkeysChanged = "kai:hotkeys:changed"
 
-	// EventInputFill backfills the main window input with the selection, payload: string
-	// (the selected text)
+	// EventInputFill backfills the main window input with the selection, payload:
+	// InputFillPayload (the text, and the trigger word naming where it came from, issue #128)
 	EventInputFill = "kai:input:fill"
 
 	// EventTranslateResult: multi-engine translations return results one by one, payload:
@@ -196,6 +196,15 @@ type ScreenshotRetranslatePayload struct {
 	Session string         `json:"session"`
 	From    model.Language `json:"from"`
 	To      model.Language `json:"to"`
+}
+
+// InputFillPayload carries the EventInputFill event (issue #128): the text to put in the translate
+// window's input box, and where it came from (model.TriggerCopyKey, TriggerAutoClipboard or
+// TriggerDoubleCopy). The window sends Source on as the trigger of the translation the fill starts,
+// so kai.log can say what started it.
+type InputFillPayload struct {
+	Text   string        `json:"text"`
+	Source model.Trigger `json:"source"`
 }
 
 // HistoryUsePayload carries the EventHistoryUse event (issue #60): the history entry whose

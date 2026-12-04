@@ -202,6 +202,22 @@
     emitEvent(EventHistoryUse, usePayload(item));
   }
 
+  // A double-click anywhere on a row is its "Use" (issue #131). The row's buttons keep their own
+  // job: a double-click on one of them (Use, Copy, Delete, Show more) is two clicks of that button,
+  // never also the row's Use.
+  function onRowDblclick(e: MouseEvent, item: HistoryRow) {
+    if (e.target instanceof Element && e.target.closest('button')) return;
+    use(item);
+  }
+
+  // The second press of a double-click would select the word under it: a row is not text to edit
+  // here, so that press does not select (a drag still selects, for copying part of a row).
+  function onRowMousedown(e: MouseEvent) {
+    if (e.detail < 2) return;
+    if (e.target instanceof Element && e.target.closest('button')) return;
+    e.preventDefault();
+  }
+
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function showToast(msg: string, durationMs = 1600) {
@@ -421,6 +437,8 @@
                 class="u-card u-card--row flex cursor-pointer flex-col gap-2 px-5 py-3"
                 class:u-history-selected={selectedId === h.id}
                 onclick={() => selectRow(h.id, false)}
+                ondblclick={(e) => onRowDblclick(e, h)}
+                onmousedown={onRowMousedown}
               >
                 <!-- Meta line: time, the pair, the engine, the OCR mark (issue #60). -->
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">

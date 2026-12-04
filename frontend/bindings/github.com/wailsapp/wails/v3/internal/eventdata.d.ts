@@ -19,7 +19,7 @@ declare module "@wailsio/runtime" {
             "kai:fontsize:changed": number;
             "kai:history:use": events$0.HistoryUsePayload;
             "kai:hotkeys:changed": string[] | null;
-            "kai:input:fill": string;
+            "kai:input:fill": events$0.InputFillPayload;
             "kai:locale:changed": events$0.LocaleChangedPayload;
             "kai:screenshot:ocr": model$0.ScreenshotResult;
             "kai:screenshot:recapture": {};

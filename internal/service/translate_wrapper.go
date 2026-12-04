@@ -58,6 +58,35 @@ func sanitizeSkipReason(reason string) string {
 	return reason
 }
 
+// ReportHistorySkipped writes a history decision only the window makes to the main log, as the
+// history line of request requestID (issue #128): the window declines to commit an automatic
+// translation whose text changed before its commit (reason auto_not_committed), so the backend never
+// hears of it otherwise. Like ReportSourceSwitchSkipped (issue #16) neither argument can carry text
+// into the log: the reason is a snake_case word and the id must look like a request id, and anything
+// else is logged as invalid.
+func (w *TranslateWrapper) ReportHistorySkipped(requestID, reason string) {
+	slog.Info(i18n.T("log.history_skipped"), append([]any{
+		"request", sanitizeRequestID(requestID),
+		"history", "skipped",
+		"reason", sanitizeSkipReason(reason),
+	}, buildinfo.LogAttrs()...)...)
+}
+
+// sanitizeRequestID keeps only something shaped like a request id: the window's
+// (req-<base36>-<n>-<rand>, translateProgress.ts) and the backend's (srv-<hex>-<n>) are short runs
+// of lowercase letters, digits and hyphens.
+func sanitizeRequestID(id string) string {
+	if len(id) == 0 || len(id) > 64 {
+		return "invalid"
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return "invalid"
+		}
+	}
+	return id
+}
+
 // CorrectSource corrects the grammar and word choice of text that just arrived, when the "correct
 // grammar and wording" setting is on and Apple's on-device model can run (issue #208). Every way
 // text arrives asks through this one call, right before PlanSourceSwitch, and translates the answer's
