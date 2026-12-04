@@ -94,7 +94,7 @@ The pipeline's project-specific configuration lives in the committed seeds (`.af
 `.aftersight/opencode.json`, `.aftersight/claude.json`) and on the server (tenant `dev`); change the
 committed files, commit them, then `aftersight config push`. Roles, models and the gate come from the
 seeds and the release — there are no in-repo role agents and no `.opencode/` pipeline plugin anymore.
-Both seeds pin a release (`opencode-pipeline-v2.3.0`, `claude-pipeline-v0.4.0`) rather than `latest`,
+Both seeds pin a release (`opencode-pipeline-v2.3.0`, `claude-pipeline-v0.5.2`) rather than `latest`,
 so a release changes only on purpose: move the tag in the seed and push. OpenCode's active stages run on
 `zai-coding-plan/glm-5.3` (passive rows and the role defaults on `zai/glm-5.3`, which the operator's own
 config points at the coding plan); Claude's stages run on Claude models. The outside dual-review gate runs on DeepSeek

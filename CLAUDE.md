@@ -16,7 +16,7 @@ Environment note: the frontend tests need no `NODE_OPTIONS` on any Node version.
 
 ## Coding pipeline (Aftersight)
 
-This project runs its stories with the Aftersight Claude pipeline (`claude-pipeline-v0.4.0`) through the loader in
+This project runs its stories with the Aftersight Claude pipeline (`claude-pipeline-v0.5.2`) through the loader in
 your client configuration; nothing of it is in this repository except the seeds in `.aftersight/` (`project.json`,
 `claude.json`, and `opencode.json` for the OpenCode pipeline), which `aftersight config push` sends to the server.
 Before you set it up or run a story, read the Aftersight agent runbook (`docs/runbooks/pipeline-for-agents.md` in the
