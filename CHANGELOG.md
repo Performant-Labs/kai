@@ -8,7 +8,7 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 ## [Unreleased]
 
 ### Changed
-- Kai now requires macOS 27 or later. The app, its Go code and the Swift bridge are all built for macOS 27.0 as a fixed minimum; the bridge no longer takes its minimum from whichever SDK happens to be installed (#160).
+- Kai now requires macOS 27 or later. The app, its Go code and the Swift bridge are all built for macOS 27.0 as a fixed minimum; the bridge no longer takes its minimum from whichever SDK happens to be installed (#160). A Mac still on macOS 26 cannot open this build, and the in-app updater does not check the macOS version first: on macOS 26, do not update Kai; stay on 0.6.x or upgrade macOS. `make build-assets` now sets the minimum in both Info.plists after Wails regenerates them, because Wails' templates hardcode 12.0.0.
 
 ### Bug Fixes
 - Baidu translations of text with line breaks now keep every line. Kai used only the first entry of Baidu's response, so a multi-line text came back as its first line; the entries are now joined in order with newlines, and blank lines survive.

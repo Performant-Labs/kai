@@ -53,6 +53,13 @@ func TestMinimumMacOSAgreesEverywhere(t *testing.T) {
 			t.Errorf("%s: LSMinimumSystemVersion = %q, want %q", p, m[1], wantMinMacOS)
 		}
 	}
+	sm := regexp.MustCompile(`(?m)^MIN_MACOS="([0-9.]+)"$`).FindStringSubmatch(readRepoFile(t, "scripts/set-min-macos.sh"))
+	if sm == nil || sm[1] != wantMinMacOS {
+		t.Errorf("scripts/set-min-macos.sh must set MIN_MACOS=%q (it rewrites the plists after wails3 regenerates them)", wantMinMacOS)
+	}
+	if !regexp.MustCompile(`(?m)^\s+- bash \.\./scripts/set-min-macos\.sh$`).MatchString(readRepoFile(t, "build/Taskfile.yml")) {
+		t.Error("build/Taskfile.yml's update:build-assets must run scripts/set-min-macos.sh after wails3 update build-assets")
+	}
 	tf := readRepoFile(t, "build/darwin/Taskfile.yml")
 	for _, re := range []*regexp.Regexp{
 		regexp.MustCompile(`CGO_CFLAGS: "-mmacosx-version-min=([0-9.]+)"`),
