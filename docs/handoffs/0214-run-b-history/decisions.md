@@ -53,3 +53,56 @@
   - `internal/i18n/locales/split/*/logs.json` and `logs_content_guard_test.go`.
   - `frontend/src/components/HistoryList.svelte:180-537` and `TranslateWindow.svelte` (130-150, 590-602, 855-960, 1150-1300), plus `translateProgress.ts:31-35`.
   - `.aftersight/project.json`, `Makefile` (bindings target and pin), `.github/workflows/push.yml:142-155`, and `git log` of `frontend/bindings` since `bfcc956`.
+
+## T (Phase 4, RED) — 2026-12-04T15:35:20-0700
+- **Decided:** RED is valid (see `handoff-T-red.md`). Tests were authored in the following places:
+  - `internal/translate/activity_log_test.go`: 8 tests.
+  - `internal/service/activity_log_test.go`: 4 tests.
+  - `internal/hotkey/manager_test.go`: 7 tests updated or rewritten for the fill payload.
+  - `main_input_fill_event_test.go`: 1 test.
+  - `frontend/src/components/historyListScreen.test.ts`: 5 tests (#131).
+  - `frontend/src/components/translateTrigger.test.ts`: 8 tests.
+  - 14 fill fire sites migrated to `{text, source}` in `mountedSourceSwitch.test.ts` and `mountedSourceCorrection.test.ts`.
+  - `scripts/history-gaps.test.sh`: 10 checks.
+  
+  The words were settled where A left them open:
+  - Skip reasons are snake_case (`auto_superseded`, `auto_not_committed`), not the issue's hyphens, to match `sanitizeSkipReason` and `ErrorKind*`.
+  - Trigger words: `button`, `cmd_enter`, `auto`, `copy_key`, `auto_clipboard`, `double_copy`, `screenshot`.
+  - Log keys: `request`, `trigger`, `from`, `to`, `engines`, `runes`, `engine`, `outcome`, `error_kind`, `history`, `row`, `reason`, `action`.
+  - The window method is `TranslateWrapper.ReportHistorySkipped(requestID, reason)`. The gap tool is `scripts/history-gaps.sh --logs DIR --db FILE`.
+  - Auto "request line for each trigger" (A's hedge): the request and result lines are at Debug. At Info, only the settled commit or drop is logged. The flood test compares Info line counts for bursts of 2 and 12.
+- **Assumed:**
+  - The trigger reaches the backend as the JSON field `trigger` of `TranslateRequest`. The tests build requests from JSON, so they do not depend on the Go field name.
+  - `EventInputFill`'s payload JSON is `{text, source}`, and the hotkey tests read it as JSON.
+  - `history.db`'s table is `history(id, …)`, per `internal/historystore/schema.sql`.
+- **Hedged:**
+  - The action lines for window shown/hidden, engine toggled and screenshot start/cancel are not pinned. `ToggleEngineEnabled` needs a running app (`w.app.Event`). S checks them against #128 item 1.
+  - The three #131 click and double-click guards, and the "commit reports nothing" guard, pass today by design. They are guards on F's change, not RED.
+  - `scripts/test-unit.sh` is a production path, so F wires `history-gaps.test.sh` into it.
+  - The main-package test is outside `scripts/test-unit.sh` (which tests `./internal/... ./pkg/...` only).
+- **Evidence:**
+  - Runs, all process-guarded:
+    - `bash scripts/test-unit.sh`: exit 1.
+    - `go test ./internal/... ./pkg/...`: only hotkey (6), service (build failed: `ReportHistorySkipped` undefined) and translate (8) fail.
+    - Service tests under a scratch `-overlay` stub: only the 4 new tests fail.
+    - main test under a dist overlay: registered type `string`.
+    - Frontend: 22 failed / 886 passed, all in the 4 named files.
+    - Release-script tests: exit 0.
+    - `history-gaps.test.sh`: exit 1, because the tool is absent.
+  - The gap test passed 10/10 against a throwaway correct implementation in scratch, and 6 checks failed against a broken one.
+  - Scratch overlays and fixtures were deleted.
+
+## T (Phase 4, RED, second pass) — 2026-12-04T15:58:06-0700
+- **Decided:**
+  - RED is valid. The first pass's suite is kept unchanged. A review against the brief, A's map and the handoff's contract found no test that is green before the feature, fails for a setup reason, or duplicates another.
+  - Two corrections to `handoff-T-red.md`, recording only:
+    - The flood test pins an auto stash replaced by another auto stash below Info. It was described as "not pinned".
+    - `main_input_fill_event_test.go` is run by no suite or CI step. `make test-go` covers `./internal/... ./pkg/...` only, and CI just compiles the root package. T runs it explicitly at RED and at GREEN.
+- **Assumed:** the first pass ended before it returned its verdict, which is why the phase was asked again. Its staged files were complete and consistent with its record.
+- **Hedged:** the root-package registration test depends on T running it at GREEN. A missed registration change would otherwise surface only as a Wails panic on the first fill, which U would hit.
+- **Evidence:** every run was process-guarded.
+  - `go test -vet=off ./internal/... ./pkg/... -count=1`: hotkey 6, service build failed, translate 8. All other packages pass.
+  - Service with a scratch `-overlay` stub: 4 failing tests, at `activity_log_test.go:35,53,67,93`.
+  - `go test -overlay <dist> . -run InputFillIsRegistered`: "already registered with data type string".
+  - `pnpm --dir frontend test`: 22 failures in historyListScreen (2), translateTrigger (7), mountedSourceSwitch (4) and mountedSourceCorrection (9).
+  - Release-script tests: exit 0. `history-gaps.test.sh`: exit 1, because the tool is absent.

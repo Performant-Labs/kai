@@ -245,7 +245,7 @@ describe('the toolbar checkbox', () => {
     expect(checkbox().checked).toBe(false);
     const label = checkbox().closest('label') as HTMLElement;
     expect(label.getAttribute('data-tooltip')).toMatch(/Apple Intelligence/);
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     expect(h.correct).not.toHaveBeenCalled();
     expect(h.translate).toHaveBeenCalledTimes(1);
@@ -276,7 +276,7 @@ describe('the toolbar checkbox', () => {
 describe('a text that arrives with the checkbox on', () => {
   it('translates the corrected text, keeps the original in the source pane, and says what changed', async () => {
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     expect(h.correct).toHaveBeenCalledTimes(1);
     expect(h.correct.mock.calls[0][0]).toMatchObject({ text: ORIGINAL, from: 'es-MX' });
@@ -301,7 +301,7 @@ describe('a text that arrives with the checkbox on', () => {
 
   it('the one button translates the original instead, drops the note, and it stays the original on the next Translate', async () => {
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     await landResult();
     originalBtn()!.click();
@@ -321,7 +321,7 @@ describe('a text that arrives with the checkbox on', () => {
 
   it('never persists the corrected text or the pair, and never teaches a variant', async () => {
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     await landResult();
     originalBtn()!.click();
@@ -342,7 +342,7 @@ describe('a text that arrives with the checkbox on', () => {
       changes: null,
     });
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     await landResult();
     expect(h.translate.mock.calls[0][0]).toMatchObject({ text: ORIGINAL });
@@ -353,7 +353,7 @@ describe('a text that arrives with the checkbox on', () => {
     h.correct.mockRejectedValue(new Error('boom'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     expect(h.translate).toHaveBeenCalledTimes(1);
     expect(h.translate.mock.calls[0][0]).toMatchObject({ text: ORIGINAL });
@@ -361,7 +361,7 @@ describe('a text that arrives with the checkbox on', () => {
 
   it('the checkbox off never asks the backend', async () => {
     await start({});
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     expect(h.correct).not.toHaveBeenCalled();
     expect(h.translate.mock.calls[0][0]).toMatchObject({ text: ORIGINAL });
@@ -369,7 +369,7 @@ describe('a text that arrives with the checkbox on', () => {
 
   it('an Auto source never asks the backend', async () => {
     await start({ correct_source_text: true, default_from: 'auto' });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     expect(h.correct).not.toHaveBeenCalled();
     expect(h.translate.mock.calls[0][0]).toMatchObject({ text: ORIGINAL });
@@ -430,7 +430,7 @@ describe('a text that arrives with the checkbox on', () => {
 
   it('the note is gone once the text is edited', async () => {
     await start({ correct_source_text: true });
-    h.fire('kai:input:fill', ORIGINAL);
+    h.fire('kai:input:fill', { text: ORIGINAL, source: 'copy_key' });
     await settle();
     await landResult();
     expect(note()).not.toBeNull();
