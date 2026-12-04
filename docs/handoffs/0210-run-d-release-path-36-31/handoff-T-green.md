@@ -11,7 +11,7 @@ Command: `bash scripts/test-unit.sh` (the authoritative suite, `.aftersight/proj
 - Go: 20 packages `ok`.
 - Frontend: `Test Files 82 passed (82)`, `Tests 895 passed (895)`.
 - Release script tests: `PASS` x3 (`release.test.sh`, `release-ask-ai.test.sh`, plus the install-release test; I also ran `scripts/install-release.test.sh` alone: PASS).
-- 0 `FAIL` lines. All 26 `#210/` checks print `ok`, including the invariant guard `#210/secrets (guard)`. Every one of the 25 Phase-4 FAIL lines is now `ok`.
+- 0 `FAIL` lines. All 26 `#210/` checks (25 after the rework below) print `ok`, including the invariant guard `#210/secrets (guard)`. Every one of the 25 Phase-4 FAIL lines is now `ok`.
 
 The hook refused this run's build-env prefix again (it maps this session to run 214, as it did to 211 for T-red and 214 for F). I ran with no prefix, under the plugin's automatic guard. This suite uses none of the prefix's values.
 
@@ -65,3 +65,13 @@ None. F flagged no wrong tests, and I changed none.
 - **Proportion:** 26 assertions for four text files is on the high side. The three `stale` checks (one loop) and the two `header` checks could merge without losing a failure mode; I left them because each currently fails alone for a distinct file or phrase and the section is a single contiguous block. Not blocking.
 - The prose of the "failed verification build" guidance is a human-judgement item for S, not pinned by a test.
 - UI surface: none, so U is N/A.
+
+## Test-only rework (round 2, S finding)
+
+S (reworkKind test-only) found `fhasnt "#210/gates: the gates call carries no per-run condition"` (`scripts/release.test.sh`, was line 1844, regex `release-gates\.sh.*\$\{\{`) a duplicate-signal sibling of `#210/gates: release-gates.sh always runs with --no-release-check`. The realistic regression (the old `${{ env.DRY_RUN == 'true' && '--no-release-check' || '' }}` shape) is caught by the surviving test alone; the deleted one failed alone only when the flag stayed and a `${{ }}` expression was appended, which changes no behavior.
+
+Changed: deleted that one line. The comment above the surviving check still describes it. No production code, workflow, script or doc changed; no other `#210/` check touched.
+
+Re-run: `bash scripts/release.test.sh` -> exit 0, 0 `FAIL`, 25 `ok   #210/` lines (was 26). `bash -n scripts/release.test.sh` clean. Diff is exactly one deleted line. I did not re-run the full `test-unit.sh`: the change removes one assertion from a shell test and touches no Go or frontend code.
+
+Verdict unchanged: no blocking issues; U is N/A, ready for S.

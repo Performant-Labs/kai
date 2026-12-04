@@ -1841,7 +1841,6 @@ fhasnt "#210/secrets (guard): no repository secret reaches the verification buil
 # Every run creates no release, so the gates always skip check 4 (A warn #1: the rule a no-release
 # run follows, release-local.sh --dry-run; a manual run on a published tag must not fail it).
 fhas   "#210/gates: release-gates.sh always runs with --no-release-check"        "$RKW" 'release-gates\.sh[[:space:]]+"?\$\{?TAG\}?"?[[:space:]]+--no-release-check'
-fhasnt "#210/gates: the gates call carries no per-run condition"                 "$RKW" 'release-gates\.sh.*\$\{\{'
 
 # The artifact cannot be mistaken for a release (brief item 1; A warn #4: the build is ad-hoc
 # signed, not unsigned).
