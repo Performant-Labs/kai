@@ -128,3 +128,9 @@
 - **Assumed:** svelte-check being unrunnable (TypeScript 7/6 mismatch) is an environment issue, not caused by this change; `vite build` compiled the window.
 - **Hedged:** the unbuilt action lines (window shown/hidden, engine toggled, screenshot start/cancel) are left to S against #128 item 1. #131 AC3 and #128 AC2 are hand checks, so the PR should use `Refs` for them.
 - **Evidence:** the two mutations (removing `ondblclick`, breaking `triggerWord`) made 2 and 1 tests fail, and were reverted. A prettier pass reformatted unrelated lines in `sessionRetention.test.ts`; that file was reset and given a one-line change.
+
+## A-dup (Phase 8) — 2026-12-04
+- **Decided:** PASS. F extended `saveHistory`, `auto_history.go`, `model.TranslateRequest`, the `EventInputFill` payload, `TranslateWrapper` and `use()`. No parallel log, store, history writer or fill event. The five risks A named at the plan review were each checked and are clean.
+- **Assumed:** the Reuse map in handoff-A.md stands in for a survey.md, because the run has none.
+- **Hedged:** three `warn` findings (the new `sanitizeRequestID`, the log output added to the uncalled `Translate` binding, and the new `activity_log.go` file) pass, with no follow-up needed.
+- **Evidence:** read the full diff of the Go, window and list changes against 7a86481; `activity_log.go` read in full; the bindings diff is generated output.
