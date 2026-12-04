@@ -13,6 +13,7 @@ func TestSaveConfigPersistsCorrectSourceText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	if cfg.CorrectSourceText {

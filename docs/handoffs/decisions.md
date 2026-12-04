@@ -1068,3 +1068,30 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
   clear it`, and exactly `an old requirement that cannot be read clears the grant`, respectively,
   each with suite FAILED; `git diff HEAD --numstat` (ex-handoffs) shows only
   install-release.sh +16/−8, install-release.test.sh +93/−9, releasing.md +3/−2.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (T-RED)
+- **Decided:** #186 is the only story with a RED that F implements: `settings.Service.Close()`
+  (A finding 4), pinned by `service_close_test.go` (watcher goroutines back to baseline and no
+  reload after Close, a pending debounced reload cancelled, a second Close safe), plus
+  close-on-cleanup at every `settings.NewService` in the `internal/settings`, `internal/translate`
+  and `internal/service` tests. translate/service were "optional" in A's finding 5 and were taken
+  because the first RED run hit the exact #186 `fdopendir: bad file descriptor` in
+  `internal/translate` (TestCorrectSourceGuardsTheOutput). #139's three named tests were converted
+  in place to mounted components by T (test-only; no F work). #135 (a)/(b)/(d) are recorded as
+  already satisfied, with evidence, and get no new tests.
+- **Assumed:** with no O decision on A's findings 8/10, the safe default for #157 is no script and
+  no tests in this run (`Refs #157`). AC1 sequences the spike first, the issue says "do not begin
+  until told", and no guest VM exists. The helpers reach Close through an interface assertion so
+  the packages compile before F; T will switch them to direct calls in Phase 6.
+- **Hedged:** the #139 boundary is the three named files. The other TranslateWindow source-regex
+  tests are listed as candidates in handoff-T-red.md and not converted, because run A is rewriting
+  that component at the same time. Closes vs Refs #139 is O's call. The `internal/hotkey` and
+  `main_*` leaks are left to run E. One mutation (the runes initialiser alone) survives as an
+  equivalent mutant: the store's subscription re-syncs it.
+- **Evidence:** `bash scripts/test-unit.sh` → exit 1 in the Go leg. 3 packages FAIL, and every
+  failure message is "settings.Service has no Close() error method (#186)" (107 + 85 cleanup
+  messages + 3 dedicated tests). There is no `fdopendir` in that run. Against a no-op Close stub
+  (a scratch copy), both behavioural tests fail on goroutines 3≠0, font_size 180≠120 and "OnChange
+  was called after Close". The frontend leg passes 82 files / 891 tests. Six of seven #139
+  mutations (in scratch copies) fail the converted tests; the survivor is the equivalent mutant
+  above.
