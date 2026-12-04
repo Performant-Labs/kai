@@ -1,6 +1,8 @@
 # Descriptive PR titles, enforced mechanically (issue #112).
 #
-# The coding pipeline opens every PR as "Implements #N" with the body "Closes #N.", and
+# The coding pipeline opens every PR with a default title: "Implements #N" (older releases, with
+# the body "Closes #N.") or "feat: implement #N" (claude-pipeline-v0.5.x, with the body
+# "Refs #N."), and
 # squash-merge turns the title into the commit subject on master. This workflow rewrites that
 # default from the linked issue and then fails the check if the title is still not descriptive,
 # so a bad title cannot be merged unnoticed no matter who or what opened the PR.
@@ -35,8 +37,9 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -eu
-          # Only the pipeline default is rewritten: "Implements #N" (optionally with a trailing dot).
-          if ! printf '%s' "$PR_TITLE" | grep -Eq '^Implements #[0-9]+\.?$'; then
+          # Only the pipeline default is rewritten: "Implements #N" or "feat: implement #N"
+          # (optionally with a trailing dot).
+          if ! printf '%s' "$PR_TITLE" | grep -Eq '^(Implements|feat: implement) #[0-9]+\.?$'; then
             echo "Title is not the pipeline default; leaving it alone."
             exit 0
           fi
@@ -65,7 +68,7 @@ jobs:
           set -eu
           # Read the title again: the previous step may have changed it.
           title=$(gh pr view "$PR_NUMBER" --json title --jq .title)
-          if printf '%s' "$title" | grep -Eq '^Implements #[0-9]+'; then
+          if printf '%s' "$title" | grep -Eq '^(Implements|feat: implement) #[0-9]+'; then
             echo "::error title=pr-title::The title \"$title\" is the pipeline default. The title becomes the squash-commit subject on master: say what changed."
             exit 1
           fi
