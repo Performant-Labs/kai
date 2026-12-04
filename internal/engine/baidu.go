@@ -111,7 +111,7 @@ func (b *baiduTranslator) Translate(ctx context.Context, req model.TranslateRequ
 		return nil, fmt.Errorf("%s: %w", i18n.T("err.baidu_decode"), err)
 	}
 	if br.ErrorCode != "" {
-		return nil, fmt.Errorf(i18n.T("err.baidu_api_error"), br.ErrorCode, br.ErrorMsg)
+		return nil, baiduAPIError(br.ErrorCode, br.ErrorMsg)
 	}
 	if len(br.TransResult) == 0 {
 		// The raw body is not part of the message: it is provider output the user cannot use.
@@ -136,4 +136,26 @@ func (b *baiduTranslator) Translate(ctx context.Context, req model.TranslateRequ
 		Text:   req.Text,
 		Result: strings.Join(dsts, "\n"),
 	}, nil
+}
+
+// baiduErrorKinds maps Baidu's in-body error_code to the #96 categories (issue #164), from the
+// error code list https://fanyi-api.baidu.com/doc/21 (to be verified against the current table).
+// 58002 (the service is closed in the console) has no category in the story and stays the generic
+// engine failure, like every code not listed.
+var baiduErrorKinds = map[string]string{
+	"52003": model.ErrorKindAuth,        // UNAUTHORIZED USER: check the appid
+	"54001": model.ErrorKindAuth,        // Invalid Sign: check the key
+	"54003": model.ErrorKindRateLimit,   // Invalid Access Limit
+	"54005": model.ErrorKindRateLimit,   // long queries sent too often
+	"54004": model.ErrorKindQuota,       // insufficient account balance
+	"52001": model.ErrorKindUnavailable, // TIMEOUT: retry
+	"52002": model.ErrorKindUnavailable, // SYSTEM ERROR: retry
+}
+
+// baiduAPIError is the error for a failure Baidu reports inside a 200 body: the engine's existing
+// "API error <code>: <message>" text over an *HTTPError with Status 0, the provider's code and
+// message, and the code's category as Kind.
+func baiduAPIError(code, message string) error {
+	he := &HTTPError{Code: code, Message: message, Kind: baiduErrorKinds[code]}
+	return withText(fmt.Sprintf(i18n.T("err.baidu_api_error"), code, message), he)
 }

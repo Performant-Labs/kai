@@ -505,15 +505,17 @@ func kaiTranslateImpl(
         job.finish(translateCancelledJSON("the translation was cancelled"))
         return
       }
-      // Apple system-level translation errors: uniformly shaped as
-      // {"code":"apple_translate","detail":...},
-      // rendered by the Go side's err.apple_translate_engine; detail carries the system's
-      // localizedDescription. The framework refuses to translate a language into itself with this
-      // same error, so the detected language rides along (from) for the Go side to tell that
-      // apart from a real failure.
+      // Apple system-level translation errors, shaped as {"code":...,"detail":...}. The code is
+      // chosen by the error's TranslationError case, never by its text (issue #201): a pair the
+      // framework refuses, or whose language pack is missing, is unsupported_pair (the Go side's
+      // language-pair message, in any macOS language); anything else is apple_translate (the
+      // generic engine copy). detail carries the system's localizedDescription as technical
+      // context. The framework refuses to translate a language into itself with a pair error, so
+      // the detected language rides along (from) for the Go side to tell that apart from a real
+      // failure.
       let detail = error.localizedDescription
       job.finish(
-        bridgeErrorJSON(code: BRIDGE_ERR_APPLE_TRANSLATE, detail: detail, from: detectedFrom))
+        bridgeErrorJSON(code: translateErrorCode(error), detail: detail, from: detectedFrom))
       bridgeFileLog(bridgeLogText("translate.fail", detail), level: BRIDGE_LOG_ERROR)
     }
   }
@@ -523,6 +525,25 @@ func kaiTranslateImpl(
   // finishes the job at once and leaves the Task to unwind on its own.
   job.sema.wait()
   return writeCString(job.take(), into: out, cap: out_cap)
+}
+
+// translateErrorCode is the bridge code for an error the Translation framework threw (issue #201),
+// identified by its TranslationError case (TranslationError matches any Error through its ~=
+// operator). The pair cases, an unsupported pair or source or target language, and notInstalled,
+// the pair's language pack is missing, are BRIDGE_ERR_UNSUPPORTED_PAIR; every other error,
+// unableToIdentifyLanguage and nothingToTranslate included, stays BRIDGE_ERR_APPLE_TRANSLATE.
+// Case names: https://developer.apple.com/documentation/translation/translationerror (notInstalled
+// is macOS 26+, below the bridge's macOS 27 minimum).
+func translateErrorCode(_ error: Error) -> String {
+  switch error {
+  case TranslationError.unsupportedLanguagePairing,
+    TranslationError.unsupportedSourceLanguage,
+    TranslationError.unsupportedTargetLanguage,
+    TranslationError.notInstalled:
+    return BRIDGE_ERR_UNSUPPORTED_PAIR
+  default:
+    return BRIDGE_ERR_APPLE_TRANSLATE
+  }
 }
 
 // kai_translate_cancel: asks the kai_translate call running under token to stop (issue #111). That

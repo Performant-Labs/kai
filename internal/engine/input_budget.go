@@ -93,7 +93,9 @@ var inputBudgets = map[string]Budget{
 	// buffer in apple_darwin.go (#106), not the translator itself: the failing call would have
 	// needed about 67,187 output bytes against the 65,535-byte buffer. English to Spanish and
 	// Japanese to English never failed at any size tried (up to 6,400 runes). 18,200 is the smaller
-	// of the Latin and CJK maxima, so it is the limit; it will rise once #106 raises the buffer.
+	// of the Latin and CJK maxima, so it is the limit. #106 (public #201) kept the buffer's size and
+	// made the bridge report an over-long payload as a buffer error instead of truncating it, so the
+	// limit stands until the buffer is raised and re-measured.
 	// A cancel still frees Kai but not the framework (Apple keeps working and the next request
 	// queues), so the chunker (#84) should keep chunks well below Max() regardless of the limit.
 	"apple": {Unit: UnitRunes, Limit: 18200, Source: SourceMeasured, FollowUp: 0},
@@ -129,8 +131,9 @@ var inputBudgets = map[string]Budget{
 	// (MaxOutputTokens) and none for openai (the model default; model and base URL are
 	// user-configurable), so all three share the 8192-token basis. 4096 runes assumes at most 2
 	// output tokens per character: an assumption, not a measurement, and conservative for Latin
-	// text. None of the three checks the stop / finish reason, so an output cut at the cap comes
-	// back as a successful, silently truncated translation. #92, #93 and #94 measure it.
+	// text. Each checks the stop / finish reason (#146-#148: finish_reason "length", stop_reason
+	// "max_tokens", finishReason "MAX_TOKENS"), so an output cut at the cap fails as text too long
+	// instead of coming back as a truncated translation. #92, #93 and #94 measure the cap.
 	"openai":    {Unit: UnitRunes, Limit: 4096, Source: SourceProvisional, FollowUp: 92},
 	"anthropic": {Unit: UnitRunes, Limit: 4096, Source: SourceProvisional, FollowUp: 93},
 	"gemini":    {Unit: UnitRunes, Limit: 4096, Source: SourceProvisional, FollowUp: 94},

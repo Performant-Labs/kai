@@ -117,7 +117,7 @@ func (y *youdaoTranslator) Translate(ctx context.Context, req model.TranslateReq
 		return nil, fmt.Errorf("%s: %w", i18n.T("err.youdao_decode"), err)
 	}
 	if yr.ErrorCode != "0" {
-		return nil, fmt.Errorf(i18n.T("err.youdao_api_error"), yr.ErrorCode)
+		return nil, youdaoAPIError(yr.ErrorCode)
 	}
 	if len(yr.Translation) == 0 {
 		return nil, fmt.Errorf(i18n.T("err.youdao_empty_result"))
@@ -133,4 +133,24 @@ func (y *youdaoTranslator) Translate(ctx context.Context, req model.TranslateReq
 		Text:   req.Text,
 		Result: yr.Translation[0],
 	}, nil
+}
+
+// youdaoErrorKinds maps Youdao's in-body errorCode to the #96 categories (issue #151), from the
+// error code table https://ai.youdao.com/DOCSIRMA/html/trans/api/wbfy/index.html (to be verified
+// against the current table). Any other code is the generic engine failure.
+var youdaoErrorKinds = map[string]string{
+	"108": model.ErrorKindAuth,      // invalid application ID (appKey)
+	"202": model.ErrorKindAuth,      // signature check failed (a wrong appSecret signs wrongly)
+	"401": model.ErrorKindQuota,     // account overdue: a body code, not an HTTP 401
+	"411": model.ErrorKindRateLimit, // access frequency limited
+	"103": model.ErrorKindTooLong,   // query text too long
+}
+
+// youdaoAPIError is the error for a failure Youdao reports inside a 200 body: the engine's existing
+// "API error <code>" text over an *HTTPError with Status 0, the code, and its category as Kind. The
+// typed error is what keeps a body code like 401 from being read as an HTTP status by the text
+// fallback.
+func youdaoAPIError(code string) error {
+	he := &HTTPError{Code: code, Kind: youdaoErrorKinds[code]}
+	return withText(fmt.Sprintf(i18n.T("err.youdao_api_error"), code), he)
 }

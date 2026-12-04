@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"cnb.cool/dtapp/kai/internal/i18n"
 )
 
 // --- Planner -----------------------------------------------------------------------------------
@@ -535,6 +537,28 @@ func TestBufferBound(t *testing.T) {
 	for _, c := range cases {
 		if got := bufferBound(0, c.projected, c.err); got != c.want {
 			t.Errorf("%s: bufferBound(0, %d, %v) = %t, want %t", c.name, c.projected, c.err, got, c.want)
+		}
+	}
+}
+
+// Issue #201 (Run C, #212): the bridge now reports an output that does not fit its buffer
+// (writeCString returns -1) instead of truncating it, so the Apple engine fails with its buffer
+// error, err.apple_translate_buffer (apple_darwin.go's n < 0 branch), and no longer with a JSON
+// truncation. bufferBound must count that error as buffer evidence under the same projection rule,
+// in whichever interface language the probe runs, or the probe stops detecting the buffer.
+func TestBufferBoundRecognizesReportedOverflow(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocale("zh-CN") })
+	for _, loc := range []string{"en-US", "zh-CN"} {
+		i18n.SetLocale(loc)
+		overflow := errors.New(i18n.T("err.apple_translate_buffer"))
+		if got := bufferBound(0, 70000, overflow); !got {
+			t.Errorf("%s: bufferBound(0, 70000, %q) = false, want true (the reported overflow with a projection above the buffer)", loc, overflow)
+		}
+		if got := bufferBound(0, 40000, overflow); got {
+			t.Errorf("%s: bufferBound(0, 40000, %q) = true, want false (a projection under the buffer is not evidence)", loc, overflow)
+		}
+		if got := bufferBound(0, 70000, errors.New(i18n.T("err.apple_translate_engine"))); got {
+			t.Errorf("%s: another Apple engine error counted as buffer evidence", loc)
 		}
 	}
 }

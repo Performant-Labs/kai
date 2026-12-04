@@ -10,7 +10,9 @@
 //   2. kai_bridge.swift's BRIDGE_ERR_* constants (Swift; literals must match)
 //   3. the err.apple_<code> keys in internal/i18n/locales/split/
 //      — Apple system-level errors (apple_translate / apple_ocr) reuse the generic engine
-//      copy; no new keys.
+//      copy; no new keys. A Translation framework failure the bridge can identify by its
+//      TranslationError case gets its own code instead (unsupported_pair, issue #201), so its
+//      meaning never depends on the localizedDescription the macOS language writes.
 //      — cancelled has no key and no copy, on purpose: a cancel is reported through the engine's
 //      context (context.Cause), never through text. The Go engine decides from its ctx whether
 //      anybody asked for it (appleCancelOutcome); a cancelled payload nobody asked for is an
@@ -29,6 +31,7 @@ const (
 	BridgeErrBitmapRedrawFailed    = "bitmap_redraw_failed"     // Swift: BRIDGE_ERR_BITMAP_REDRAW_FAILED -> err.apple_bitmap_redraw_failed
 	BridgeErrOcrTimeout            = "ocr_timeout"              // Swift: BRIDGE_ERR_OCR_TIMEOUT -> err.apple_ocr_timeout
 	BridgeErrNoSourceLang          = "no_source_lang"           // Swift: BRIDGE_ERR_NO_SOURCE_LANG -> err.apple_no_source_lang
+	BridgeErrUnsupportedPair       = "unsupported_pair"         // Swift: BRIDGE_ERR_UNSUPPORTED_PAIR -> err.apple_unsupported_pair (issue #201: TranslationError unsupportedLanguagePairing / unsupportedSourceLanguage / unsupportedTargetLanguage / notInstalled, identified by case, so it does not depend on the macOS language)
 	BridgeErrLowLatencyPackMissing = "low_latency_pack_missing" // Swift: BRIDGE_ERR_LOW_LATENCY_PACK_MISSING -> err.apple_low_latency_pack_missing (issue #10: the fast mode's traditional language pack is not installed; the Go engine falls back to the slow mode and shows that copy)
 	BridgeErrAppleTranslate        = "apple_translate"          // Swift: BRIDGE_ERR_APPLE_TRANSLATE (system-level; reuses err.apple_translate_engine)
 	BridgeErrAppleOcr              = "apple_ocr"                // Swift: BRIDGE_ERR_APPLE_OCR (system-level; reuses err.vision_ocr_engine)
@@ -50,6 +53,7 @@ const (
 //	let BRIDGE_ERR_BITMAP_REDRAW_FAILED= "bitmap_redraw_failed"
 //	let BRIDGE_ERR_OCR_TIMEOUT         = "ocr_timeout"
 //	let BRIDGE_ERR_NO_SOURCE_LANG      = "no_source_lang"
+//	let BRIDGE_ERR_UNSUPPORTED_PAIR    = "unsupported_pair"
 //	let BRIDGE_ERR_LOW_LATENCY_PACK_MISSING = "low_latency_pack_missing"
 //	let BRIDGE_ERR_APPLE_TRANSLATE     = "apple_translate"
 //	let BRIDGE_ERR_APPLE_OCR           = "apple_ocr"
