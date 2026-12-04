@@ -23,7 +23,7 @@ Before you set it up or run a story, read the Aftersight agent runbook (`docs/ru
 Aftersight repository, which is private: read it with your `gh` login) and follow it. `AGENTS.md` has this project's
 pipeline rules, and they apply to Claude too.
 
-- Server: `https://mercury.tail26a498.ts.net:3443` (project `kai`). The operator sets `AFTERSIGHT_API_TOKEN`; you never do.
+- Server: `https://localhost:3443` (project `kai`). The operator sets `AFTERSIGHT_API_TOKEN`; you never do.
 - Run a story only when the operator names the issue and the rigor.
 - Never print or store a token or key; never edit gate settings or credentials, force, or move a tag.
 - Check `Closes` or `Refs` in the body of a pipeline pull request.

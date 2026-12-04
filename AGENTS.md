@@ -38,7 +38,7 @@ Before you set it up or run a story, read the runbook and follow it. The reposit
 fetch it with your `gh` login:
 `gh api repos/Performant-Labs/aftersight/contents/docs/runbooks/pipeline-for-agents.md --jq .content | base64 -d`
 
-- Server: `https://mercury.tail26a498.ts.net:3443` (project `kai`, tenant `dev`); the operator sets
+- Server: `https://localhost:3443` (project `kai`, tenant `dev`); the operator sets
   `AFTERSIGHT_API_TOKEN`, you never do. Provider keys live in the operator's environment file
   (`~/.aftersight-selfhost/env-kai`, mode 0600) — source it when you start a run.
 - Run a story only when the operator names the issue and the rigor (`direct` / `in-session` /
