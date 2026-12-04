@@ -21,9 +21,11 @@ ROOT_DIR="$(cd "${DIR}/../../.." && pwd)"
 rel() { echo "${1#"$ROOT_DIR"/}"; }
 cd "$SRC_DIR"
 
-# 自动取 SDK 版本；低于 26 则兜底 26.0（系统翻译引擎 API 要求 macOS 26+）。
-SDK_VER="$(xcrun --show-sdk-version 2>/dev/null || echo '26.0')"
-SDK_MIN="$(awk -v v="$SDK_VER" 'BEGIN { print (v+0 >= 26) ? v : "26.0" }')"
+# The bridge's minimum macOS is fixed at Kai's minimum, macOS 27.0 (#160): it no longer follows
+# the installed SDK. Keep it equal to LSMinimumSystemVersion in build/darwin/Info.plist and to
+# MACOSX_DEPLOYMENT_TARGET in build/darwin/Taskfile.yml. KAI_BRIDGE_TARGET still overrides the
+# whole target triple.
+MIN_MACOS="27.0"
 
 # 桥接库架构必须与当前编译目标 GOARCH 对齐（amd64→x86_64，arm64→arm64），
 # 否则链接 x86_64 二进制时找不到 arm64 切片里的 C 符号。优先用显式 KAI_BRIDGE_TARGET，
@@ -35,7 +37,7 @@ case "${KAI_BRIDGE_TARGET:-__auto__}" in
       arm64) BRIDGE_ARCH="arm64" ;;
       *) BRIDGE_ARCH="arm64" ;;
     esac
-    TARGET="${BRIDGE_ARCH}-apple-macosx${SDK_MIN}"
+    TARGET="${BRIDGE_ARCH}-apple-macosx${MIN_MACOS}"
     ;;
   *) TARGET="$KAI_BRIDGE_TARGET" ;;
 esac
