@@ -6,6 +6,31 @@ Run D of epic #198 (wave 1). One pipeline run, one PR.
 
 **Needs from the owner:** #36 closes only after an update on a second Mac keeps the signature (Refs, not Closes, for #36).
 
+## What this run builds (amended 2026-12-04 after the architecture review BLOCK)
+
+The criteria copied below are mostly shipped already (#36 in 60b965e; #31 Phase 1 in ad9a03b, 7a1fdf7, c18ab27). The work left is to make `release-kai.yml` actually run, and to give it one role that cannot clash with the release Mac.
+
+**Owner decision (André, 2026-12-04): the GitHub workflow is verification only.** It never creates a GitHub Release, draft or otherwise. The release Mac (`scripts/release.sh` -> `scripts/release-local.sh`) stays the only signer (Kai Release; the key stays on that Mac, docs/releasing.md "Signing") and the only producer of the draft release. No signing secret goes to GitHub. This overrides #31's step 5 ("creates a draft GitHub Release"); the PR body records that.
+
+Build exactly this, extending the existing files in place (no new workflow file, no new script unless a test needs one):
+
+1. **`.github/workflows/release-kai.yml`**
+   - `runs-on: macos-26` -> `runs-on: xcode-27` (GitHub-hosted Apple Silicon image, macOS 27, Xcode 27.1 default, macosx27 SDKs).
+   - Pin Xcode with `DEVELOPER_DIR` the way `scripts/release-local.sh:57-64` does, instead of relying on the image default.
+   - Remove the "Create the draft release" step and the `contents: write` permission (read is enough). Remove the `dry_run` input and the `DRY_RUN` plumbing: every run, tag push or manual, uploads the assets as a workflow artifact and nothing else.
+   - The build stays ad-hoc signed (bare `make darwin-package`), and that is correct for an artifact that is never published. Name the artifact so it cannot be mistaken for a release, e.g. `kai-<version>-verification-unsigned`, and say in the workflow's header comment that it is a verification build, never distributed.
+   - Rename the workflow from "Release (draft)" to "Release verification", and the job from `Build, verify, package, draft` to `Build, verify, package`. The same string is also the `EXCLUDE_CHECK` value at release-kai.yml:80 and `scripts/release-local.sh:96`: rename all three together.
+   - Retire the "cannot build today" note at release-kai.yml:1-4 and rewrite the header comment for the new role.
+2. **`scripts/release-local.sh`**: retire the "cannot build today" note (lines 19-21); update the `EXCLUDE_CHECK` string (above). No change to its signing rules: it remains the only path that signs with Kai Release and creates the draft.
+3. **`scripts/release.sh`**: no change to who creates the draft. Only touch it if a comment claims the workflow makes the draft.
+4. **`docs/releasing.md`**: retire the "cannot build today" note (264-269). Rewrite "The operator" and "Automated release (draft)" (rename the latter "Automated verification build") so they describe ONE path: the tag push starts a verification build on GitHub; the release Mac signs, packages and creates the draft; the verification build's artifact is never published. Say what a failed verification build means for a release (a person reads it before publishing).
+5. **`docs/dev-signing.md:47`**: replace the flat claim that a self-signed certificate "does not help on other people's Macs" with a link to docs/releasing.md, which tracks that as the open #36 question (AGENTS.md: one place per decision).
+6. **Test**: add assertions to an existing release test that `scripts/test-unit.sh` already runs (`scripts/release.test.sh`): release-kai.yml uses `runs-on: xcode-27`, sets `DEVELOPER_DIR`, contains no `gh release create` and no `contents: write`, and its job name equals the `EXCLUDE_CHECK` string in release-local.sh. Do NOT edit `scripts/test-unit.sh` or `.github/workflows/ci.yml` (Run T, #213, owns them).
+
+Out of scope: signing in CI, Developer ID and notarization, upstream's `release.yml`, and the second-Mac check for #36 (a hand check).
+
+**PR body:** `Closes #31`, `Refs #36` (#36 waits on the second-Mac update check), `Refs #198`.
+
 ## Stories
 
 - [ ] #36 Sign releases with a stable self-signed certificate (Kai Release)
