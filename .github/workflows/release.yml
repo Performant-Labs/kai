@@ -62,9 +62,6 @@ jobs:
           - os: macos-26
             goos: darwin
             goarch: arm64
-          - os: macos-26-intel
-            goos: darwin
-            goarch: amd64
           # - os: ubuntu-26.04
           #   goos: linux
           #   goarch: amd64
