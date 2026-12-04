@@ -12,6 +12,9 @@
 #
 #   - Pushing a tag vX.Y.Z runs it (release.sh pushes the tag, so it runs beside the release Mac).
 #   - Run it by hand (Actions > Release verification > Run workflow) to re-check an existing tag.
+#     Only tags from v0.7.0 on: every older tag carries the failed check run of its old release
+#     job, "Build, verify, package, draft", which the release gates do not leave out, so a hand
+#     run on one stops at the gates (run 47448666855 on v0.6.2).
 #   Every run does the same thing: the checks, the build and an artifact, nothing else.
 #
 # Everything runs on a GitHub-hosted runner: this is a public repository, so no self-hosted
