@@ -14,19 +14,13 @@ func TestPersistedBareLanguagesCoercedOnLoad(t *testing.T) {
 	}
 	for _, c := range cases {
 		dir := t.TempDir()
-		svc, err := NewService(dir)
-		if err != nil {
-			t.Fatalf("NewService: %v", err)
-		}
+		svc := newTestService(t, dir)
 		cfg := svc.Get()
 		cfg.DefaultFrom, cfg.DefaultTo = c.from, c.to
 		if err := svc.Save(); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
-		svc2, err := NewService(dir)
-		if err != nil {
-			t.Fatalf("second NewService: %v", err)
-		}
+		svc2 := newTestService(t, dir)
 		got := svc2.Get()
 		if got.DefaultFrom != c.wantFrom || got.DefaultTo != c.wantTo {
 			t.Errorf("load from=%q to=%q: got from=%q to=%q, want from=%q to=%q",
@@ -42,13 +36,8 @@ func TestFreshInstallDefaultTargetIsEnglish(t *testing.T) {
 		t.Errorf("DefaultSettings().DefaultTo = %q, want en", got)
 	}
 	dir := t.TempDir()
-	if _, err := NewService(dir); err != nil {
-		t.Fatalf("NewService: %v", err)
-	}
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("reload NewService: %v", err)
-	}
+	newTestService(t, dir)
+	svc2 := newTestService(t, dir)
 	if got := svc2.Get().DefaultTo; got != "en" {
 		t.Errorf("fresh config, reloaded from disk: DefaultTo = %q, want en", got)
 	}
@@ -58,18 +47,12 @@ func TestFreshInstallDefaultTargetIsEnglish(t *testing.T) {
 // migration, protects against X->X).
 func TestPersistedChineseTargetIsNotMigrated(t *testing.T) {
 	dir := t.TempDir()
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("NewService: %v", err)
-	}
+	svc := newTestService(t, dir)
 	svc.Get().DefaultTo = "zh"
 	if err := svc.Save(); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
+	svc2 := newTestService(t, dir)
 	if got := svc2.Get().DefaultTo; got != "zh" {
 		t.Errorf("persisted zh became %q, want zh untouched", got)
 	}

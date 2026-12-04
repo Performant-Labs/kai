@@ -105,6 +105,7 @@ func newCorrectService(t *testing.T, fc *fakeCorrector, det *scriptedDetector) *
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	st.Get().CorrectSourceText = true
 	svc := NewService(engine.NewRegistry(), nil, st, nil)
 	svc.detect = det.detect
@@ -400,6 +401,7 @@ func TestCorrectSourceNeverPersistsOrLearns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	st.Get().CorrectSourceText = true
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
@@ -481,6 +483,7 @@ func TestNormalTranslationSameLanguageStillIdentityWithCorrectionOn(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	st.Get().CorrectSourceText = true
 	svc.settings = st
 	svc.corrector = fc

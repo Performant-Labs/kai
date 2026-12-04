@@ -14,6 +14,7 @@ func TestSaveConfigPersistsFontSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	for _, p := range settings.FontSizeSteps() {
@@ -32,6 +33,7 @@ func TestSaveConfigCoercesFontSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	for _, bad := range []int{0, -5, 105, 121, 165, 500} {
@@ -54,6 +56,7 @@ func TestSaveConfigKeepsFontSizeWhenOtherFieldsChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	cfg.FontSize = 140
@@ -82,6 +85,7 @@ func wrapperWithRecorder(t *testing.T) (*ConfigWrapper, *settings.Service, *[]em
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	var got []emitted
 	w.emit = func(name string, data any) { got = append(got, emitted{name, data}) }
@@ -163,6 +167,7 @@ func TestSaveConfigWithoutAppOrEmitterStillSaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil) // no app, no emitter
 	cfg := *st.Get()
 	cfg.FontSize = 180

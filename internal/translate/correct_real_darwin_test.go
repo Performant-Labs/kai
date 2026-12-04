@@ -35,6 +35,7 @@ func TestRealFoundationModelsCorrection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	st.Get().CorrectSourceText = true
 	svc := NewService(engine.NewRegistry(), nil, st, nil)
 	svc.SetLangPrefs(langpref.New())

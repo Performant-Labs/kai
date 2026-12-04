@@ -18,10 +18,7 @@ func loadWith(t *testing.T, body string) *Settings {
 			t.Fatal(err)
 		}
 	}
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("NewService: %v", err)
-	}
+	svc := newTestService(t, dir)
 	return svc.Get()
 }
 
@@ -59,18 +56,12 @@ func TestAutoSwitchSourceExplicitFalseAndRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"auto_switch_source":false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	if svc.Get().AutoSwitchSource {
 		t.Fatal("explicit false reads as on")
 	}
 	// The startup re-save must keep it off, and a second load must read the file back as off.
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc2 := newTestService(t, dir)
 	if svc2.Get().AutoSwitchSource {
 		t.Fatal("false did not survive the save/load round trip")
 	}
@@ -78,10 +69,7 @@ func TestAutoSwitchSourceExplicitFalseAndRoundTrip(t *testing.T) {
 	if err := svc2.Save(); err != nil {
 		t.Fatal(err)
 	}
-	svc3, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc3 := newTestService(t, dir)
 	if !svc3.Get().AutoSwitchSource {
 		t.Fatal("true did not survive the save/load round trip")
 	}

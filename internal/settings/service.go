@@ -428,6 +428,15 @@ type Service struct {
 	filePath string
 	onChange OnChangeFunc
 	saving   bool // Marks a save in progress, avoiding re-triggering our own callback
+
+	// File watching (#186). The service owns its fsnotify watcher instead of using
+	// viper.WatchConfig, whose watcher has no stop API, so Close can release the data
+	// directory. debounce and closed are guarded by mu.
+	watcher   *fsnotify.Watcher
+	watchDone chan struct{} // closed when the watch loop has exited
+	debounce  *time.Timer   // the pending hot reload, if any
+	closed    bool          // set by Close; no reload is scheduled or applied after it
+	closeOnce sync.Once
 }
 
 // NewService creates the settings service: creates directories, reads/writes defaults, and
@@ -502,53 +511,132 @@ func (s *Service) setDefaults() {
 	s.v.SetDefault("analytics_enabled", def.AnalyticsEnabled)
 }
 
-// startWatching watches the config file for changes (500ms debounce)
+// startWatching watches the config file for changes (500ms debounce).
+//
+// It does what viper.WatchConfig did, with a watcher the service owns so that Close can stop
+// it (#186): watch the whole directory (to pick up renames and atomic saves), and on a Write or
+// Create of the config file (or a change of its symlink target) re-read the file, then, unless
+// a save is in progress, (re)start the 500 ms debounce that applies the change. The loop ends,
+// as viper's did, when the config file is removed or the watcher reports an error; Close ends
+// it otherwise.
 func (s *Service) startWatching() {
-	var (
-		debounceTimer *time.Timer
-		timerMu       sync.Mutex
-	)
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		slog.Default().Error("settings watcher not started", slog.Any("error", err))
+		return
+	}
+	configFile := filepath.Clean(s.filePath)
+	configDir, _ := filepath.Split(configFile)
+	if err := watcher.Add(configDir); err != nil {
+		_ = watcher.Close()
+		slog.Default().Error("settings watcher not started", slog.Any("error", err))
+		return
+	}
+	s.watcher = watcher
+	s.watchDone = make(chan struct{})
+	go s.watchLoop(watcher, configFile)
+}
 
-	s.v.OnConfigChange(func(e fsnotify.Event) {
-		s.mu.Lock()
-		if s.saving {
-			s.mu.Unlock()
+// watchLoop handles the watcher's events until its channels close (Close) or the loop ends
+// on its own (config file removed, watcher error).
+func (s *Service) watchLoop(watcher *fsnotify.Watcher, configFile string) {
+	defer close(s.watchDone)
+	defer func() { _ = watcher.Close() }()
+
+	realConfigFile, _ := filepath.EvalSymlinks(configFile)
+	for {
+		select {
+		case event, ok := <-watcher.Events:
+			if !ok { // Close was called
+				return
+			}
+			currentConfigFile, _ := filepath.EvalSymlinks(configFile)
+			if (filepath.Clean(event.Name) == configFile &&
+				(event.Has(fsnotify.Write) || event.Has(fsnotify.Create))) ||
+				(currentConfigFile != "" && currentConfigFile != realConfigFile) {
+				realConfigFile = currentConfigFile
+				s.configFileChanged()
+			} else if filepath.Clean(event.Name) == configFile && event.Has(fsnotify.Remove) {
+				return
+			}
+		case err, ok := <-watcher.Errors:
+			if ok {
+				slog.Default().Error("settings watcher error", slog.Any("error", err))
+			}
 			return
+		}
+	}
+}
+
+// configFileChanged re-reads the config file and (re)starts the debounced reload.
+func (s *Service) configFileChanged() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	if err := s.v.ReadInConfig(); err != nil {
+		slog.Default().Error("settings re-read failed", slog.Any("error", err))
+	}
+	if s.saving {
+		return
+	}
+	if s.debounce != nil {
+		s.debounce.Stop()
+	}
+	s.debounce = time.AfterFunc(500*time.Millisecond, s.reload)
+}
+
+// reload applies the re-read config file to the in-memory settings and notifies OnChange.
+func (s *Service) reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+
+	if err := s.v.Unmarshal(s.cfg); err != nil {
+		slog.Default().Error("settings hot reload failed", slog.Any("error", err))
+		return
+	}
+	s.cfg.Path = s.filePath
+	s.cfg.AutoSwitchSource = readAutoSwitchSource(s.v)
+	s.cfg.TranslateWindowOnTop = readTranslateWindowOnTop(s.v)
+	s.cfg.DoubleCopyTranslate = readDoubleCopyTranslate(s.v)
+	s.cfg.CorrectSourceText = readCorrectSourceText(s.v)
+	s.cfg.FastSystemTranslate = readFastSystemTranslate(s.v)
+	s.cfg.FontSize = readFontSize(s.v)
+	s.cfg.normalizeLanguages()
+	s.cfg.normalizeUpdaterSource()
+
+	if s.onChange != nil {
+		cb := s.onChange
+		cfg := s.cfg
+		go cb(cfg)
+	}
+}
+
+// Close stops watching the config file (#186). It cancels a pending hot reload, so none is
+// applied after Close returns, closes the watcher, and returns only once the watch loop has
+// exited. The service's settings stay readable and Save still works; edits made to the file
+// afterwards are no longer picked up. A second call does nothing and returns nil.
+func (s *Service) Close() error {
+	var err error
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		if s.debounce != nil {
+			s.debounce.Stop()
+			s.debounce = nil
 		}
 		s.mu.Unlock()
 
-		timerMu.Lock()
-		if debounceTimer != nil {
-			debounceTimer.Stop()
+		if s.watcher != nil {
+			err = s.watcher.Close()
+			<-s.watchDone
 		}
-		debounceTimer = time.AfterFunc(500*time.Millisecond, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-
-			if err := s.v.Unmarshal(s.cfg); err != nil {
-				slog.Default().Error("settings hot reload failed", slog.Any("error", err))
-				return
-			}
-			s.cfg.Path = s.filePath
-			s.cfg.AutoSwitchSource = readAutoSwitchSource(s.v)
-			s.cfg.TranslateWindowOnTop = readTranslateWindowOnTop(s.v)
-			s.cfg.DoubleCopyTranslate = readDoubleCopyTranslate(s.v)
-			s.cfg.CorrectSourceText = readCorrectSourceText(s.v)
-			s.cfg.FastSystemTranslate = readFastSystemTranslate(s.v)
-			s.cfg.FontSize = readFontSize(s.v)
-			s.cfg.normalizeLanguages()
-			s.cfg.normalizeUpdaterSource()
-
-			if s.onChange != nil {
-				cb := s.onChange
-				cfg := s.cfg
-				go cb(cfg)
-			}
-		})
-		timerMu.Unlock()
 	})
-
-	s.v.WatchConfig()
+	return err
 }
 
 // OnChange registers a config-change callback

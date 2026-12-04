@@ -249,6 +249,7 @@ func TestPlanSourceSwitchSettingOffNeverSwitches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	det := spanishDetector()
 	svc := NewService(engine.NewRegistry(), nil, st, nil)
 	svc.detect = det.detect
@@ -310,6 +311,7 @@ func TestPlanSourceSwitchNeverLearnsOrPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	wantFrom, wantTo := st.Get().DefaultFrom, st.Get().DefaultTo
 	prefs := langpref.New()
 	svc := NewService(engine.NewRegistry(), nil, st, nil)
@@ -336,6 +338,7 @@ func TestPlanSourceSwitchReportsTheReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	mk := func(det *fakeDetector) *Service {
 		svc := NewService(engine.NewRegistry(), nil, st, nil)
 		svc.detect = det.detect
