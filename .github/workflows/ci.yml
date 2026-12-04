@@ -26,7 +26,7 @@ jobs:
           curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
           echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tgz" | sha256sum -c -
           tar -xzf actionlint.tgz actionlint
-          # release.yml is upstream's: it uses macOS/Windows runner labels this
+          # release.yml is upstream's: it uses macOS runner labels this
           # actionlint release does not know, and has shellcheck notes.
           ./actionlint -ignore 'label ".*" is unknown' -ignore 'shellcheck reported issue'
 
