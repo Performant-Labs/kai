@@ -36,3 +36,23 @@ Run: `0210-run-d-release-path-36-31` · worktree `.worktrees/issue-0210-run-d-re
   - After the edit, `bash scripts/test-unit.sh`: exit 1. Go: 20 packages ok. Frontend: 895/895. `release.test.sh`: 25 FAIL, all `#210/`. `release-ask-ai.test.sh` and `install-release.test.sh`, run separately: PASS.
   - A scratch "after" tree passes all 26 checks. The mutations (delete `contents: read`, pin `Xcode.app`, a conditional gates line) each fail the named test.
   - The hook refused the run-210 build-env prefix, saying the session belonged to run 211, so I ran the suite without a prefix (see `handoff-T-red.md`).
+
+## F — implementation against the RED (Phase 5/6) — 2026-12-04T14:47:37-07:00
+- **Decided:**
+  - Extended `release-kai.yml` in place as a verification build: `xcode-27`; `DEVELOPER_DIR` pinned to `/Applications/Xcode_27.1.app/...` with a guard step; `contents: read` + `checks: read`; no `dry_run`/`DRY_RUN` and no draft step; the gates always run with `--no-release-check`; the artifact is `kai-<version>-verification-adhoc`; the name is "Release verification" and the job is `Build, verify, package`.
+  - `release-local.sh`: comments and the `EXCLUDE_CHECK` string only.
+  - `releasing.md`: a "One release path" paragraph in "The operator"; `release-local.sh`'s section renamed "The release Mac: `scripts/release-local.sh`"; a new "Automated verification build" section, including what a failed run means for a release.
+  - `dev-signing.md:47` now links releasing.md (#36).
+  - Every choice follows A's warns #1-#7.
+- **Assumed:**
+  - Xcode 27.1 stays on the `xcode-27` image for now (A read the runner-images README). The guard step turns its removal into a named failure.
+  - The PR title will be `ci(...)`/`chore(...)`, so `changelog-check.sh` needs no CHANGELOG entry.
+- **Hedged:**
+  - Whether the app builds and `release-verify.sh` launches on the hosted image is not verified: Actions cannot run here, and that is a Tier 2/3 check.
+  - Smoke-matrix wording is left untouched for Run T's #157 rebase (A warn #8).
+- **Evidence:**
+  - `bash scripts/test-unit.sh` exits 0: all 26 `#210` checks ok, Go 20 packages ok, frontend 895/895, the release scripts PASS.
+  - `actionlint` with CI's flags exits 0.
+  - `bash -n scripts/release-local.sh` is clean.
+  - `evidence.md` has 6 source facts.
+  - The hook refused the run-210 build-env prefix, claiming run 214, so the suite ran without a prefix.

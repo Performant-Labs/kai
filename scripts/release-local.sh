@@ -17,8 +17,10 @@
 # Run it from your checkout, after the release PR is merged and the tag is pushed (steps 1 to
 # 10). It never touches your working tree: it builds in a fresh detached worktree of the tag, so
 # the result is the tag as committed, whatever else is checked out. Why a Mac and not a hosted
-# runner: the app targets the newest Apple SDK, which GitHub's runners do not have yet (the first
-# run of release-kai.yml failed to compile apple_correct.swift for that reason, issue #31).
+# runner: the "Kai Release" key stays on the release Mac (docs/releasing.md, "Signing"), so this
+# is the only path that signs a release and the only one that creates the draft. The hosted
+# runner (.github/workflows/release-kai.yml) only runs a verification build of the same tag,
+# ad-hoc signed and never published.
 #
 # It stops at the first problem. It never deletes or overwrites a release. A draft is visible
 # only to people who can push to the repository: run the smoke matrix
@@ -91,9 +93,11 @@ local_sha="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")" || die "no ta
 remote_sha="$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)"
 [[ -n "$remote_sha" ]] || remote_sha="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"   # lightweight tag
 [[ "$remote_sha" == "$local_sha" ]] || die "$tag is ${local_sha:0:7} here but '${remote_sha:0:7}' on origin: push the tag, or fetch it"
-# The hosted-runner release job (release-kai.yml) leaves a check run on the tagged commit, and a
-# failed attempt of it is not a failure of CI: leave it out of the CI gate.
-export EXCLUDE_CHECK="Build, verify, package, draft"
+# The tag push starts the verification build (release-kai.yml), which leaves a check run on the
+# tagged commit. It is usually still running while this script runs, and its result is not CI:
+# leave it out of the CI gate. A person reads it before publishing the draft. This name is that
+# job's `name:`, and the workflow leaves itself out under the same name.
+export EXCLUDE_CHECK="Build, verify, package"
 if [[ $dry -eq 1 ]]; then "$here/release-gates.sh" "$tag" --no-release-check; else "$here/release-gates.sh" "$tag"; fi \
   || die "a gate failed (see above)"
 
@@ -117,8 +121,8 @@ make deps
 
 # docs/releasing.md step 11. VERSION must be passed (the default is `git describe`, which would
 # put a `v` in the version the app reports). The environment is cleaned of anything the Makefile
-# would bake into the binary or that would change the signature: releases are ad-hoc signed and
-# carry no token.
+# would bake into the binary or that would change the signature: a release carries no token, and
+# it is signed only with the identity checked above ($ident), or ad-hoc when --ad-hoc asks.
 step "build Kai.app (this takes a few minutes)"
 sign_env=(-u KAI_SIGN_IDENTITY)
 [[ -z "$ident" ]] || sign_env=(KAI_SIGN_IDENTITY="$ident")

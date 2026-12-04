@@ -44,7 +44,9 @@ Monitoring grants are lost, and the old rows in Privacy & Security stay bound to
 Signing with a stable certificate changes the requirement to
 `identifier "com.performantlabs.kai" and certificate leaf = H"..."`, which does not change between
 builds. This needs only a free certificate. It is **not** Developer ID or notarization (that
-needs a paid membership) and does not help on other people's Macs.
+needs a paid membership). Whether a self-signed certificate also keeps the grants across an
+update on other people's Macs is not verified yet: [releasing.md](releasing.md#signing-and-what-it-costs-users)
+tracks that question (#36).
 
 ## One-time: make the certificate
 

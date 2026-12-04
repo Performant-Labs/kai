@@ -1,23 +1,25 @@
-# NOTE: this cannot build the app today. The app targets a newer Apple SDK than the macos-26 runner
-# has (the first run failed to compile apple_correct.swift, issue #31). Releases are cut with
-# scripts/release-local.sh on a Mac; see docs/releasing.md. It is kept for when a runner with the
-# right SDK exists, and it shares scripts/release-gates.sh with the local script.
+# Release verification for this fork (Performant-Labs/kai). A verification build: it builds,
+# verifies and packages the macOS Apple Silicon app from a vX.Y.Z tag on a GitHub-hosted runner, to
+# show the tag builds and launches on a clean machine. Its output is never published or
+# distributed. It creates no GitHub Release (draft or otherwise) and asks for no write scope.
 #
-# Release workflow for this fork (Performant-Labs/kai). Builds, verifies and packages the macOS
-# Apple Silicon app from a vX.Y.Z tag and leaves a DRAFT GitHub Release for a person to publish.
-# It is not upstream's release.yml, which stays untouched and unused: see docs/releasing.md
-# ("Automated release") for why and for the steps that remain manual.
+# The release Mac makes the release: scripts/release.sh runs scripts/release-local.sh, which signs
+# with the "Kai Release" certificate (the key stays on that Mac, docs/releasing.md "Signing") and
+# creates the draft. This build is ad-hoc signed (a bare `make darwin-package`), which is right for
+# a file nobody installs; its workflow artifact is named "...-verification-adhoc" so it cannot be
+# taken for a release. See docs/releasing.md ("Automated verification build") for what a failed
+# run means for a release. It is not upstream's release.yml, which stays untouched and unused.
 #
-#   - Pushing a tag vX.Y.Z runs it.
-#   - Run it by hand (Actions > Release (draft) > Run workflow) for a tag that already exists.
-#     A manual run is a dry run unless you untick "dry_run": it uploads the files as a workflow
-#     artifact and creates no release.
+#   - Pushing a tag vX.Y.Z runs it (release.sh pushes the tag, so it runs beside the release Mac).
+#   - Run it by hand (Actions > Release verification > Run workflow) to re-check an existing tag.
+#   Every run does the same thing: the checks, the build and an artifact, nothing else.
 #
 # Everything runs on a GitHub-hosted runner: this is a public repository, so no self-hosted
-# runner may execute this code. No secret is passed to the build, so nothing is baked into the
+# runner may execute this code. Nothing secret is passed to the build, so nothing is baked into the
 # binary (the Makefile reads GITHUB_TOKEN / CNB_TOKEN / POSTHOG_* from the environment, and the
-# build step deliberately sets none of them). The only token is GITHUB_TOKEN, used by `gh`.
-name: Release (draft)
+# build step deliberately sets none of them). The only token is GITHUB_TOKEN, read-only, used by
+# `gh` for the gates.
+name: Release verification
 
 on:
   push:
@@ -25,35 +27,35 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to release, for example v0.3.1'
+        description: 'Existing tag to verify, for example v0.3.1'
         required: true
         type: string
-      dry_run:
-        description: 'Dry run: build and verify, upload a workflow artifact, create no release'
-        required: false
-        type: boolean
-        default: true
 
 permissions:
   contents: read
 
 # One run per tag; a second run of the same tag waits instead of racing the first.
 concurrency:
-  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  group: release-verification-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   release:
-    name: Build, verify, package, draft
-    runs-on: macos-26
+    name: Build, verify, package
+    # GitHub-hosted Apple Silicon image with macOS 27 and the macosx27 SDKs the app targets.
+    runs-on: xcode-27
     timeout-minutes: 60
+    # A job block replaces the workflow's, and every scope it leaves out becomes none.
     permissions:
-      contents: write   # gh release create
+      contents: read    # checkout, and the gates' git fetch
       checks: read      # CI on the tagged commit
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
       GH_REPO: ${{ github.repository }}
+      # Pin the Xcode the release Mac builds with (27.1), the way release-local.sh sets
+      # DEVELOPER_DIR. Not /Applications/Xcode.app: on this image that is a symlink to whichever
+      # Xcode is the default, which changes when the image does.
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - name: Check the tag name
         run: |
@@ -62,6 +64,13 @@ jobs:
           fi
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
 
+      - name: Check the Xcode pin
+        run: |
+          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+            echo "::error::$DEVELOPER_DIR is not on this image (its Xcode list changed): update the pin"; exit 1
+          fi
+          xcodebuild -version
+
       - name: Check out the tag
         uses: actions/checkout@v7
         with:
@@ -69,16 +78,19 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # scripts/release-gates.sh: the tag is on master, every CI check on that exact commit passed
-      # (docs/releasing.md: do not tag off a commit whose run you have not looked at), and no
-      # release exists for the tag (it is never deleted or overwritten, unlike upstream's workflow).
+      # scripts/release-gates.sh: the tag is on master and every CI check on that exact commit
+      # passed (docs/releasing.md: do not tag off a commit whose run you have not looked at).
+      # Always --no-release-check: this run creates no release, so whether one exists is not its
+      # concern (the rule release-local.sh --dry-run follows), and a hand run on a published tag
+      # must not fail on it. The release Mac runs that check before it makes the draft.
       # This job's own check run is left out of the CI list: it is in progress now, and an earlier
-      # failed attempt of it would otherwise block a re-run. Its name is the job's `name:` above.
+      # failed attempt of it would otherwise block a re-run. Its name is the job's `name:` above,
+      # and release-local.sh leaves it out under the same name.
       - name: Check the release gates
         env:
           GH_TOKEN: ${{ github.token }}
-          EXCLUDE_CHECK: Build, verify, package, draft
-        run: scripts/release-gates.sh "$TAG" ${{ env.DRY_RUN == 'true' && '--no-release-check' || '' }}
+          EXCLUDE_CHECK: Build, verify, package
+        run: scripts/release-gates.sh "$TAG" --no-release-check
 
       - name: Check the tree says this version
         run: scripts/release-check-version.sh "$VERSION"
@@ -115,6 +127,7 @@ jobs:
 
       # docs/releasing.md step 11. VERSION must be passed: the default is `git describe`, which
       # would put a `v` in the version the app reports. No token is in this step's environment.
+      # No KAI_SIGN_IDENTITY either: the build is ad-hoc signed, and it is never published.
       - name: Build Kai.app
         run: make darwin-package VERSION="$VERSION"
 
@@ -128,37 +141,24 @@ jobs:
       - name: Package
         run: scripts/release-package.sh bin/Kai.app "$VERSION" "$RUNNER_TEMP/out/assets"
 
+      # The only output. Named so nobody takes it for a release: it is ad-hoc signed, and the
+      # release itself comes from the release Mac.
       - name: Upload the files as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: kai-${{ env.VERSION }}
+          name: kai-${{ env.VERSION }}-verification-adhoc
           path: ${{ runner.temp }}/out
           if-no-files-found: error
-
-      # A draft is visible only to people who can push to the repository. A person runs the manual
-      # smoke matrix (docs/release-checklist.md) on the built app, then publishes it.
-      - name: Create the draft release
-        if: ${{ env.DRY_RUN != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$TAG" "$RUNNER_TEMP"/out/assets/* \
-            --draft --verify-tag \
-            --title "Kai $TAG" \
-            --notes-file "$RUNNER_TEMP/out/RELEASE_NOTES.md"
 
       - name: Summary
         if: ${{ always() }}
         run: |
           {
-            echo "### Release (draft) for $TAG"
-            if [[ "$DRY_RUN" == "true" ]]; then
-              echo "Dry run: built, verified and packaged. No release was created. The files are in the workflow artifact."
-            elif [[ "${{ job.status }}" == "success" ]]; then
-              echo "A draft release was created. Before publishing it:"
-              echo "1. Download the zip (\`gh release download $TAG --repo $GH_REPO\` after publishing, or from the draft) and run the smoke matrix in docs/release-checklist.md on a real Mac."
-              echo "2. Publish: \`gh release edit $TAG --repo $GH_REPO --draft=false\`"
+            echo "### Release verification for $TAG"
+            if [[ "${{ job.status }}" == "success" ]]; then
+              echo "The tag built, launched and packaged on a clean runner. The files are in the workflow artifact, ad-hoc signed, for checking only: never publish them."
             else
-              echo "The run did not finish. No release was created."
+              echo "The verification build failed. Read the failing step before publishing the draft the release Mac made for $TAG (docs/releasing.md, \"Automated verification build\")."
             fi
+            echo "This run creates no release. The release Mac (scripts/release.sh -> scripts/release-local.sh) signs, packages and creates the draft."
           } >> "$GITHUB_STEP_SUMMARY"
