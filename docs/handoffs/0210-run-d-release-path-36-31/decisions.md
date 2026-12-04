@@ -22,3 +22,17 @@ Run: `0210-run-d-release-path-36-31` · worktree `.worktrees/issue-0210-run-d-re
 - **Assumed:** the earlier BLOCK findings could not be read by the driver ("none could be read"). I labelled them B-1..B-3 after round 1's block findings #1-#3 (commit 14ad967) and quoted their first sentences.
 - **Hedged:** I did not check whether the build compiles on the `xcode-27` image. That is F's Tier 1/2 check, and the first tag run (or a manual `workflow_dispatch` once merged) shows it. I did not verify GitHub's exact behavior for a `contents: none` token on a public-repo checkout. Finding #2 avoids depending on it.
 - **Evidence:** read `brief.md` (diff 14ad967..b1383bb), round-1 `handoff-A.md`, `release-kai.yml`, `release-local.sh`, `release-gates.sh`, `release.sh:198-232,600-730,765-775`, `release.test.sh` (head, `:1780-1823`), `release-gates.test.sh:71-72`, `test-unit.sh`, `docs/releasing.md:1-60,120-170,215-275,385-460`, `docs/dev-signing.md:40-52`, `AGENTS.md:15`. Ran `gh issue view` on #198 and #213. `gh api` checks: rulesets (none), master protection (none), and `actions/runner-images` `xcode-27-arm64-Readme.md` (Xcode table: 27.1 default at `/Applications/Xcode_27.1.app`, and `Xcode.app` is a symlink to it). Searched for consumers of the artifact name (none) and for the old heading and job name.
+
+## T — tests authored, RED (Phase 4) — 2026-12-04T14:34:42-07:00
+- **Decided:** RED is valid. I added one section, `#31/#210: release-kai.yml is a verification build only`, to `scripts/release.test.sh` (after AC7, before the R5(5) finale) with 26 static assertions over `release-kai.yml`, `release-local.sh`, `docs/releasing.md` and `docs/dev-signing.md`.
+  - 25 assertions fail against the current tree, each for the behavior brief items 1-5 ask for, plus A warns #1-#7.
+  - 1 is a labelled invariant guard (no `secrets.` in the workflow, the owner decision) that passes now and must stay passing.
+  - I folded paired assertions (the three check-name copies, the permissions pair, the artifact name) so that each check fails on its own now.
+  - `test-unit.sh` and `ci.yml` are untouched.
+- **Assumed:** a static grep is the cheapest sufficient tier, because Actions cannot run headlessly here and `release-local.sh` needs the signing Mac. The tests accept `DEVELOPER_DIR` set either in `env:` or through `$GITHUB_ENV`, as long as it names a versioned `Xcode_27.x.app`. The new docs heading is exactly `## Automated verification build`, the name the brief gives.
+- **Hedged:** the tests do not pin the rewritten prose, the artifact's full name or where `release-local.sh`'s steps end up in `releasing.md`, because the brief and A leave those open. A warn #8 (Run T's smoke-matrix lines) is a merge concern and not testable here. The second-Mac check for #36 stays a hand check.
+- **Evidence:**
+  - Baseline `bash scripts/release.test.sh`: exit 0, 0 FAIL.
+  - After the edit, `bash scripts/test-unit.sh`: exit 1. Go: 20 packages ok. Frontend: 895/895. `release.test.sh`: 25 FAIL, all `#210/`. `release-ask-ai.test.sh` and `install-release.test.sh`, run separately: PASS.
+  - A scratch "after" tree passes all 26 checks. The mutations (delete `contents: read`, pin `Xcode.app`, a conditional gates line) each fail the named test.
+  - The hook refused the run-210 build-env prefix, saying the session belonged to run 211, so I ran the suite without a prefix (see `handoff-T-red.md`).
