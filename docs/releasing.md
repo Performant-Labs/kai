@@ -294,7 +294,7 @@ Mac, so a tag that only builds because of something installed on that Mac shows 
 
 It runs beside `release-local.sh`, which leaves its check run (`Build, verify, package`) out of
 the CI gate because it is usually still in progress then. The two use that name in three places
-(the job's `name:`, the workflow's and `release-local.sh`'s `EXCLUDE_CHECK`), and
+(the job's `name:`, the verification build's and `release-local.sh`'s `EXCLUDE_CHECK`), and
 `scripts/release.test.sh` checks they agree.
 
 **What a failed verification build means for a release.** It does not stop `release-local.sh` and
