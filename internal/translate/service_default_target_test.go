@@ -27,6 +27,7 @@ func TestDefaultTargetOfAFreshInstallIsEnglish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings.NewService: %v", err)
 	}
+	closeSettingsOnCleanup(t, st)
 	s := &Service{settings: st}
 	if got := s.defaultTarget(); got != model.EN {
 		t.Fatalf("defaultTarget() on a fresh install = %q, want en", got)
@@ -39,6 +40,7 @@ func TestDefaultTargetHonorsTheSavedTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings.NewService: %v", err)
 	}
+	closeSettingsOnCleanup(t, st)
 	st.Get().DefaultTo = "fr"
 	if err := st.Save(); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -47,6 +49,7 @@ func TestDefaultTargetHonorsTheSavedTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen settings: %v", err)
 	}
+	closeSettingsOnCleanup(t, st2)
 	s := &Service{settings: st2}
 	if got := s.defaultTarget(); got != model.Language("fr") {
 		t.Fatalf("defaultTarget() = %q, want the saved fr", got)

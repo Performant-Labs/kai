@@ -1068,3 +1068,56 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
   clear it`, and exactly `an old requirement that cannot be read clears the grant`, respectively,
   each with suite FAILED; `git diff HEAD --numstat` (ex-handoffs) shows only
   install-release.sh +16/−8, install-release.test.sh +93/−9, releasing.md +3/−2.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (T-RED)
+- **Decided:** #186 is the only story with a RED that F implements: `settings.Service.Close()`
+  (A finding 4), pinned by `service_close_test.go` (watcher goroutines back to baseline and no
+  reload after Close, a pending debounced reload cancelled, a second Close safe), plus
+  close-on-cleanup at every `settings.NewService` in the `internal/settings`, `internal/translate`
+  and `internal/service` tests. translate/service were "optional" in A's finding 5 and were taken
+  because the first RED run hit the exact #186 `fdopendir: bad file descriptor` in
+  `internal/translate` (TestCorrectSourceGuardsTheOutput). #139's three named tests were converted
+  in place to mounted components by T (test-only; no F work). #135 (a)/(b)/(d) are recorded as
+  already satisfied, with evidence, and get no new tests.
+- **Assumed:** with no O decision on A's findings 8/10, the safe default for #157 is no script and
+  no tests in this run (`Refs #157`). AC1 sequences the spike first, the issue says "do not begin
+  until told", and no guest VM exists. The helpers reach Close through an interface assertion so
+  the packages compile before F; T will switch them to direct calls in Phase 6.
+- **Hedged:** the #139 boundary is the three named files. The other TranslateWindow source-regex
+  tests are listed as candidates in handoff-T-red.md and not converted, because run A is rewriting
+  that component at the same time. Closes vs Refs #139 is O's call. The `internal/hotkey` and
+  `main_*` leaks are left to run E. One mutation (the runes initialiser alone) survives as an
+  equivalent mutant: the store's subscription re-syncs it.
+- **Evidence:** `bash scripts/test-unit.sh` → exit 1 in the Go leg. 3 packages FAIL, and every
+  failure message is "settings.Service has no Close() error method (#186)" (107 + 85 cleanup
+  messages + 3 dedicated tests). There is no `fdopendir` in that run. Against a no-op Close stub
+  (a scratch copy), both behavioural tests fail on goroutines 3≠0, font_size 180≠120 and "OnChange
+  was called after Close". The frontend leg passes 82 files / 891 tests. Six of seven #139
+  mutations (in scratch copies) fail the converted tests; the survivor is the equivalent mutant
+  above.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (F)
+- **Decided:** #186 is implemented as `settings.Service.Close()` in `internal/settings/service.go`,
+  the only production file. The service owns its fsnotify watcher in place of
+  `viper.WatchConfig`, which cannot be stopped. viper's loop behaviour is kept: it watches the
+  directory, reacts to Write/Create of `settings.json` or a change of its symlink target,
+  re-reads the file before the `saving` guard and the 500 ms debounce, and ends when the file is
+  removed or on a watcher error. Close sets `closed` and stops the timer under `mu`, then closes
+  the watcher and waits for the loop to exit. A second call is a no-op (`sync.Once`). The
+  debounce state moved under `s.mu` (no separate `timerMu`), which also puts `ReadInConfig` under
+  the lock that `Unmarshal` already held.
+- **Assumed:** calling Close at app shutdown is not needed (A finding 4). The process exits, and
+  the `main.go` `OnShutdown` hook is in run E's area, so it was left alone.
+- **Hedged:** viper calls `os.Exit(1)` when it cannot create a watcher. The new code logs the
+  error and continues without hot reload. This is the one behaviour change, and it is recorded in
+  handoff-F.md as a deviation.
+- **Evidence:** `go test -race` on `internal/settings`, `internal/translate` and
+  `internal/service` all pass (the 3 TestServiceClose* tests and both hot-reload controls PASS).
+  `bash scripts/test-unit.sh` passed on consecutive runs (20 Go packages ok, 82 files / 891
+  frontend tests), with 0 `fdopendir` in the logs.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (T, GREEN)
+- **Decided:** verdict PASS. The suite is GREEN: `bash scripts/test-unit.sh` exit 0 three times, 0 `fdopendir`, 82 files / 891 frontend tests; `-race` clean on `internal/settings`, `internal/translate`, `internal/service`. T replaced the three interface-assertion `Close` helpers with direct `svc.Close()` calls (test-only), so a missing `Close` is now a compile error.
+- **Assumed:** the unchanged `go vet` `fmt.Errorf` warnings (5, in files this run did not touch) are pre-existing and out of scope; the suite runs `-vet=off`.
+- **Hedged:** the build-env prefix was refused again (the hook named issue 214 this time). T ran test commands with no prefix and did not borrow another run's prefix. O should check the session-to-run attribution.
+- **Evidence:** against a no-op `Close` (scratch copy), `TestServiceCloseReleasesWatcher` and `TestServiceCloseCancelsPendingReload` fail (goroutines 2 not 0, font_size 180 not 120, "OnChange was called after Close"); with the timer cancel and `closed` check removed, `TestServiceCloseCancelsPendingReload` still fails.

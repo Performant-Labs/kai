@@ -67,18 +67,12 @@ func TestTranslateWindowOnTopExplicitTrueAndRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"translate_window_on_top":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	if !svc.Get().TranslateWindowOnTop {
 		t.Fatal("explicit true reads as off")
 	}
 	// The startup re-save keeps it on, a second load reads it back.
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc2 := newTestService(t, dir)
 	if !svc2.Get().TranslateWindowOnTop {
 		t.Fatal("true did not survive the save/load round trip")
 	}
@@ -86,10 +80,7 @@ func TestTranslateWindowOnTopExplicitTrueAndRoundTrip(t *testing.T) {
 	if err := svc2.Save(); err != nil {
 		t.Fatal(err)
 	}
-	svc3, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc3 := newTestService(t, dir)
 	if svc3.Get().TranslateWindowOnTop {
 		t.Fatal("false did not survive the save/load round trip")
 	}
@@ -100,10 +91,7 @@ func TestTranslateWindowOnTopExplicitTrueAndRoundTrip(t *testing.T) {
 // assignment `s.cfg.TranslateWindowOnTop = readTranslateWindowOnTop(s.v)` is removed.
 func TestTranslateWindowOnTopHotReload(t *testing.T) {
 	dir := t.TempDir()
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	path := filepath.Join(dir, "settings.json")
 	waitFor := func(want bool) bool {
 		deadline := time.Now().Add(5 * time.Second)

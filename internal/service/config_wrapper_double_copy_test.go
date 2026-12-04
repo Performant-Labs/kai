@@ -13,6 +13,7 @@ func TestSaveConfigPersistsDoubleCopyTranslate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	cfg.DoubleCopyTranslate = true
@@ -36,6 +37,7 @@ func TestGetDoubleCopyStatusWithoutManagerIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	closeSettingsOnCleanup(t, st)
 	if got := NewConfigWrapper(st, nil, nil).GetDoubleCopyStatus(); got != "off" {
 		t.Fatalf("status = %q, want off", got)
 	}
