@@ -41,6 +41,7 @@
   "err.apple_translate_empty": "[动态桥接] 系统翻译返回为空",
   "err.apple_translate_engine": "[动态桥接] 系统翻译失败: 引擎返回错误",
   "err.apple_translate_parse": "[动态桥接] 系统翻译失败: 解析结果异常",
+  "err.apple_unsupported_pair": "系统翻译失败：不支持该语言对，或未安装该语言对的语言包",
   "err.apple_unsupported_platform": "[动态桥接] 系统翻译仅支持 macOS",
   "err.baidu_api_error": "百度翻译: 接口错误 %s: %s",
   "err.baidu_decode": "百度翻译: 解析响应失败",

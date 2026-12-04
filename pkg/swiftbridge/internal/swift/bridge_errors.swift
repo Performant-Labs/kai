@@ -9,7 +9,8 @@
 //   2. this file's BRIDGE_ERR_* constants (Swift literals must match)
 //   3. the err.apple_<code> keys in internal/i18n/locales/split/
 //      — Apple system-level errors (apple_translate / apple_ocr) reuse the generic engine
-//      copy; no new keys.
+//      copy; no new keys. A framework failure identified by its TranslationError case has its
+//      own code (unsupported_pair, issue #201).
 //      — cancelled has no copy at all: a cancel is reported through the Go engine's context, not
 //      through text (see bridge_errors.go).
 import Foundation
@@ -25,6 +26,12 @@ let BRIDGE_ERR_BITMAP_CTX_FAILED: String = "bitmap_ctx_failed"
 let BRIDGE_ERR_BITMAP_REDRAW_FAILED: String = "bitmap_redraw_failed"
 let BRIDGE_ERR_OCR_TIMEOUT: String = "ocr_timeout"
 let BRIDGE_ERR_NO_SOURCE_LANG: String = "no_source_lang"
+// kai_translate (issue #201): the Translation framework refused the pair, identified by its
+// TranslationError case (unsupportedLanguagePairing, unsupportedSourceLanguage,
+// unsupportedTargetLanguage, or notInstalled for a missing language pack) rather than by its
+// localizedDescription, which is written in the macOS language. The Go engine renders
+// err.apple_unsupported_pair and reports a language-pair failure; detail is technical context only.
+let BRIDGE_ERR_UNSUPPORTED_PAIR: String = "unsupported_pair"
 // kai_translate_strategy with the fast strategy (issue #10): the pair's traditional language
 // pack (what .lowLatency needs) is not installed. The Go engine falls back to the slow mode for
 // this call and renders err.apple_low_latency_pack_missing; detail is technical context only.

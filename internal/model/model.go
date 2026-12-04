@@ -261,7 +261,7 @@ const (
 	ErrorKindUnavailable   = "unavailable"    // The provider is down (5xx)
 	ErrorKindNetwork       = "network"        // Network/endpoint unreachable (timeout, DNS, connection refused, TLS)
 	ErrorKindPair          = "pair"           // Language pair unavailable or unsupported
-	ErrorKindTooLong       = "too_long"       // The text is over the provider's length limit (413/414)
+	ErrorKindTooLong       = "too_long"       // The text is over the provider's length limit (413/414, a provider's too-long code, or an LLM answer cut at its output cap)
 	ErrorKindEngine        = "engine"         // Any other engine error (fallback)
 )
 

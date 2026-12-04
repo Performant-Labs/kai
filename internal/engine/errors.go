@@ -2,8 +2,11 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+
+	"cnb.cool/dtapp/kai/internal/model"
 )
 
 // Structured engine errors (issue #96). Engines attach the facts they have (an HTTP status, a
@@ -26,8 +29,9 @@ type HTTPError struct {
 	Message string // Provider-reported message. Never a raw response body: those can be HTML pages.
 	// Kind optionally overrides the classifier's status mapping with a model.ErrorKind* value.
 	// An engine sets it only when it knows its provider better than the generic map does (Google's
-	// keyless gtx endpoint, where a 403 is a rate limit and cannot mean a bad key). Empty means
-	// "derive the kind from Status".
+	// keyless gtx endpoint, where a 403 is a rate limit and cannot mean a bad key; a provider code
+	// reported inside a 200 body, where there is no status to map). Empty means "derive the kind
+	// from Status".
 	Kind string
 }
 
@@ -69,4 +73,15 @@ func (e *textError) Unwrap() error { return e.cause }
 // fmt.Errorf("...%w", cause) would append the cause's own text to it.
 func withText(msg string, cause error) error {
 	return &textError{msg: msg, cause: cause}
+}
+
+// truncatedOutputError is the failure of an LLM answer that stopped at the output token cap
+// (issues #146-#148): the provider said so in a 200 body (OpenAI finish_reason "length", Anthropic
+// stop_reason "max_tokens", Gemini finishReason "MAX_TOKENS"), so what came back is a cut-off
+// translation and is reported as text too long instead of a success. format is the engine's own
+// API error text, which takes one %s (the field and the reason, as technical detail); the chain
+// carries an *HTTPError with Status 0 (reported inside a 200 body), the reason as its Code, and
+// Kind too_long, which no status could express.
+func truncatedOutputError(format, field, reason string) error {
+	return withText(fmt.Sprintf(format, field+" "+reason), &HTTPError{Code: reason, Kind: model.ErrorKindTooLong})
 }

@@ -165,10 +165,12 @@ func (s *appleTranslator) Translate(ctx context.Context, req model.TranslateRequ
 	if !swiftbridge.Available() || swiftbridge.KaiTranslateCancel == nil {
 		return nil, fmt.Errorf(i18n.T("err.swiftbridge_unavailable"))
 	}
-	// One 64 KiB output buffer, enough for a long translation + JSON wrapping (#106: the
-	// bridge writes at most cap-1 bytes; enginelimits' guard mirrors this size — the literal
-	// appears exactly once in the package). The missing-pack retry reuses it: the two
-	// attempts are sequential and each overwrites the whole payload.
+	// One 64 KiB output buffer, enough for a long translation + JSON wrapping (#106, public
+	// #201: the bridge writes at most cap-1 bytes and reports a payload that does not fit as
+	// -1, which translateViaBridge turns into err.apple_translate_buffer, never a truncated
+	// payload; enginelimits' guard mirrors this size — the literal appears exactly once in the
+	// package). The size is kept: Apple's input budget was measured against it. The missing-pack
+	// retry reuses it: the two attempts are sequential and each overwrites the whole payload.
 	outBuf := make([]byte, 1<<16)
 	// Issue #10's speed rule lives in translateWithSpeedMode (apple_speed.go, unit-tested
 	// there): the chosen strategy, and when the fast mode's language pack is missing, one
@@ -201,6 +203,8 @@ func (s *appleTranslator) Translate(ctx context.Context, req model.TranslateRequ
 			// Caller-side input problems: not logged as engine errors (as before).
 		case swiftbridge.BridgeErrNoSourceLang:
 			slog.Error(i18n.T("err.apple_no_source_lang"), "from", sl, "to", tl, "detail", tr.Detail)
+		case swiftbridge.BridgeErrUnsupportedPair:
+			slog.Error(i18n.T("err.apple_unsupported_pair"), "from", sl, "to", tl, "detail", tr.Detail)
 		case swiftbridge.BridgeErrLowLatencyPackMissing:
 			// Only reachable if the slow retry was itself answered with the code (a stale
 			// strategy-0 session cannot produce it); logged, and the default copy below stands.
