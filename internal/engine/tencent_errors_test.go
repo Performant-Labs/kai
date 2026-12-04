@@ -23,6 +23,11 @@ import (
 //   - FailedOperation.ServiceIsolate      -> quota (the account is suspended for arrears)
 //   - UnsupportedOperation.TextTooLong    -> too_long
 //   - InternalError                       -> unavailable
+//   - RequestLimitExceeded.<sub-code>     -> rate_limit (family rule: the table lists several
+//     sub-codes such as RequestLimitExceeded.UinLimitExceeded; the one used here is representative
+//     of the family and "to be verified" against the current table)
+//   - InternalError.<sub-code>            -> unavailable (family rule; InternalError.BackendTimeout
+//     is representative and "to be verified" against the current table)
 func TestTencentFailureReasons(t *testing.T) {
 	id, secret := fakeKey("AKID", "Test0123456789abcdef"), fakeKey("sk-", "tencent-0123456789")
 	cases := []struct {
@@ -35,6 +40,8 @@ func TestTencentFailureReasons(t *testing.T) {
 		{"FailedOperation.ServiceIsolate", "账号因为欠费停止服务，请在腾讯云账户充值。", model.ErrorKindQuota},
 		{"UnsupportedOperation.TextTooLong", "单次请求text超过长度限制，请保证单次请求长度低于6000。", model.ErrorKindTooLong},
 		{"InternalError", "内部错误。", model.ErrorKindUnavailable},
+		{"RequestLimitExceeded.UinLimitExceeded", "Your account request times exceed the limit. Please reduce the frequency of calls.", model.ErrorKindRateLimit},
+		{"InternalError.BackendTimeout", "Backend service timed out.", model.ErrorKindUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {

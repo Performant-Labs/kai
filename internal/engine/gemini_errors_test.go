@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"cnb.cool/dtapp/kai/internal/engine"
@@ -25,6 +26,9 @@ import (
 //     https://cloud.google.com/apis/design/errors#error_info (to be verified against the Gemini
 //     page, which lists no example body)
 //   - 503 UNAVAILABLE        -> unavailable
+//   - 503 with a text/html body (an edge or proxy page, no google.rpc status) -> unavailable from
+//     the HTTP status alone; the raw page must not reach the error text (geminiHTTPError keeps
+//     Code/Message empty unless the status is a canonical google.rpc one)
 //
 // Truncation: https://ai.google.dev/api/generate-content#FinishReason (MAX_TOKENS: the maximum
 // number of tokens as specified in the request was reached) -> too_long, an HTTPError with Status 0
@@ -32,30 +36,38 @@ import (
 func TestGeminiFailureReasons(t *testing.T) {
 	key := fakeKey("AIza", "SyTest", "0123456789abcdef")
 	cases := []struct {
-		name   string
-		status int
-		body   string
-		want   string
+		name        string
+		status      int
+		contentType string // "" means application/json
+		body        string
+		want        string
 	}{
-		{"429 RESOURCE_EXHAUSTED is a rate limit", http.StatusTooManyRequests,
+		{"429 RESOURCE_EXHAUSTED is a rate limit", http.StatusTooManyRequests, "",
 			`{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}`,
 			model.ErrorKindRateLimit},
-		{"403 PERMISSION_DENIED is a key problem", http.StatusForbidden,
+		{"403 PERMISSION_DENIED is a key problem", http.StatusForbidden, "",
 			`{"error":{"code":403,"message":"Your API key doesn't have the required permissions.","status":"PERMISSION_DENIED"}}`,
 			model.ErrorKindAuth},
-		{"400 API_KEY_INVALID is a bad key", http.StatusBadRequest,
+		{"400 API_KEY_INVALID is a bad key", http.StatusBadRequest, "",
 			`{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}}]}}`,
 			model.ErrorKindAuth},
-		{"503 UNAVAILABLE is unavailable", http.StatusServiceUnavailable,
+		{"503 UNAVAILABLE is unavailable", http.StatusServiceUnavailable, "",
 			`{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}`,
 			model.ErrorKindUnavailable},
-		{"finishReason MAX_TOKENS is text too long", http.StatusOK,
+		{"503 with an HTML body is unavailable and shows no HTML", http.StatusServiceUnavailable, "text/html",
+			`<html><head><title>503 Service Unavailable</title></head><body><h1>503 Service Unavailable</h1></body></html>`,
+			model.ErrorKindUnavailable},
+		{"finishReason MAX_TOKENS is text too long", http.StatusOK, "",
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":"部分译文"}]},"finishReason":"MAX_TOKENS","index":0}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":8192,"totalTokenCount":8202}}`,
 			model.ErrorKindTooLong},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := providerServer(t, tc.status, "application/json", tc.body)
+			contentType := tc.contentType
+			if contentType == "" {
+				contentType = "application/json"
+			}
+			srv := providerServer(t, tc.status, contentType, tc.body)
 			tr, err := engine.NewGemini(&engine.EngineConfig{Engine: "gemini", APIKey: key, Endpoint: srv.URL, HTTPClient: srv.Client()})
 			if err != nil {
 				t.Fatalf("NewGemini: %v", err)
@@ -65,6 +77,11 @@ func TestGeminiFailureReasons(t *testing.T) {
 				t.Fatalf("no error; got result %+v", res)
 			}
 			assertFailureReason(t, err, tc.want, key)
+			// A page that is not a google.rpc error must not reach the error text; the shown
+			// detail is sanitized later, so this reads the engine's own text.
+			if text := err.Error(); strings.Contains(strings.ToLower(text), "<html") || strings.Contains(text, "<title") {
+				t.Errorf("the error text %q carries the raw HTML body", text)
+			}
 		})
 	}
 }

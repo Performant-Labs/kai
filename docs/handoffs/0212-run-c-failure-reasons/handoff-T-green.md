@@ -1,5 +1,7 @@
 # Handoff-T-green: Phase 7 - Run C: failure reasons (#146-#151, #164, #201)
 
+> Round 2 (TEST-ONLY REWORK from S, #678): see "Test-only rework (round 2)" below. Only test files changed; no production code.
+
 **Date:** 2026-12-04
 **Branch:** issue-0212-run-c-failure-reasons
 **Issue:** #212 (stories #146, #147, #148, #149, #150, #151, #164, #201)
@@ -42,10 +44,10 @@ Environment note: the PreToolUse hook refused the issue-212 build-env prefix thi
 ## Tier 2 results
 
 - **Coverage per criterion:** PASS. Each of the eight stories has a provider-shape test with a doc-link comment. #146, #147 and #148 also cover the truncated-answer case.
-- **Test quality (§7):** PASS. Each test names one behavior. Provider tests are table cases sharing one assertion helper, `assertFailureReason`, which checks the typed error, the classified kind, and that the shown detail has no key or secret and no `%!(`. They sit at unit tier (httptest server or pure function). The one dylib test is the only way to exercise the Swift helper. The suite is proportionate: about 1,000 lines of tests for about 700 lines of production change across eight engines. I found no duplicates. The three `*SuccessUnchanged` tests and `TestTranslateFailureKeepsDetectedFrom` are regression guards that pass by design, and each pins an acceptance clause ("existing behaviour on success is unchanged", #80 `from`) that no new-behavior test can pin.
+- **Test quality (§7):** PASS. Each test names one behavior. Provider tests are table cases sharing one assertion helper, `assertFailureReason`, which checks the typed error, the classified kind, and that the engine's own error text (`err.Error()`, not the sanitized text, see the rework below) has no configured secret and no `%!(`. They sit at unit tier (httptest server or pure function). The one dylib test is the only way to exercise the Swift helper. The suite is proportionate: about 1,000 lines of tests for about 700 lines of production change across eight engines. I found no duplicates. The three `*SuccessUnchanged` tests and `TestTranslateFailureKeepsDetectedFrom` are regression guards that pass by design, and each pins an acceptance clause ("existing behaviour on success is unchanged", #80 `from`) that no new-behavior test can pin.
 - **Type safety:** PASS. No `any` or untyped casts added. Errors use `errors.AsType`/`errors.As` with typed targets (`*openai.Error`, `*anthropic.Error`, `genai.APIError`).
 - **Error handling:** PASS. Every provider's error categories (auth, quota, rate_limit, unavailable, too_long) are tested. DeepL checks the status before decoding and reads at most 4 KiB of the error body. Transport errors still wrap the cause, so `TestEngineTransportFailureWrapsCauseAndHasNoFormatArtifacts` still holds.
-- **Security (no key or token in the shown detail):** PASS. The shared assertion checks it in every provider test. Anthropic and Gemini no longer render the SDK text (it held the request URL and raw body) and use `HTTPError.Message` instead. Gemini drops the message when the status is not canonical, because genai puts the raw body there. DeepL never shows an HTML body.
+- **Security (no key or token in the shown detail):** PASS. After the test-only rework below, the shared assertion checks it against `err.Error()` in every provider test (before the rework it ran on sanitized text and could not fail). Anthropic and Gemini no longer render the SDK text (it held the request URL and raw body) and use `HTTPError.Message` instead. Gemini drops the message when the status is not canonical, because genai puts the raw body there. DeepL never shows an HTML body.
 - **Data integrity / contract:** PASS. Bridge code `unsupported_pair` is present in the three places (Go constant, Swift constant, i18n copy in en-US and zh-CN, with the merged locale files regenerated). `writeCString` now returns -1 and leaves an empty string on overflow, and F's evidence shows every Go caller guards `n < 0` or `n <= 0`. `bufferBound` still detects the old JSON-truncation form for a bridge built before this change.
 - **Migration safety:** N/A (no schema change).
 - **Evidence appendix:** PASS. `evidence.md` (9 entries) covers the unchanged-code facts the tests rely on: the classifier's Kind-first status map, the constructor stub path, the Apple `n < 0` branch and the other bridge callers' guards, genai's raw-body behaviour, and the Anthropic SDK error text. I added no entries: my spot-checks relied only on code in the diff.
@@ -76,3 +78,35 @@ None.
 - Provider shapes the stories mark "to be verified" stay unverified against live providers. The code comments label them.
 - golangci-lint could not run in this environment (binary older than go1.27). A CI lint run is the only lint signal.
 - The plugin hook's run attribution is wrong for this session (it names run 214 now, 210 and 211 earlier). Every phase had to run without the build-env prefix. This affects the pipeline's tooling, not this change.
+
+## Test-only rework (round 2)
+
+S (handoff-S.md) failed the gate on test quality (testing/test-quality.md section 7): three mutations of the production code left their tests GREEN. I changed four test files and nothing else (`git diff --name-only` lists only `internal/engine/*_test.go`).
+
+| # | File | Change |
+|---|---|---|
+| R1 | `internal/engine/failure_reasons_helpers_test.go` | `assertFailureReason` checks the configured secrets against `err.Error()`, no longer `translate.SanitizeDetail(err.Error())`. The typed-error, kind and `%!(` checks are unchanged. The comment says why the sanitized text could never fail. |
+| R2 | `internal/engine/deepl_errors_test.go` | `TestDeepLFailureReasons` asserts no `<html` / `<title` on `err.Error()`. The now-unused `translate` import is removed. |
+| R3 | `internal/engine/gemini_errors_test.go` | The table gains a `contentType` field ("" means application/json, passed to `providerServer`) and a case "503 with an HTML body is unavailable and shows no HTML" (`text/html` body, want `unavailable`). The test asserts the typed `*HTTPError` through the shared helper, plus no HTML in `err.Error()` for every case. |
+| R4 | `internal/engine/tencent_errors_test.go` | Two rows: `RequestLimitExceeded.UinLimitExceeded` (want rate_limit) and `InternalError.BackendTimeout` (want unavailable). The comment cites the Tencent tables and labels the sub-codes representative of the family and "to be verified". No rows were added for the other table entries. |
+
+### Mutation results (scratch copy of the sources under the session scratchpad; the worktree was not touched)
+
+| Mutation | Result |
+|---|---|
+| Baseline (unmutated) | `ok` |
+| M1: DeepL puts the raw non-JSON body into Message | RED: `TestDeepLFailureReasons/503_with_an_HTML_body_is_unavailable`: the error text `DeepL: API error <html><head><title>...` carries the raw HTML body |
+| M2: Gemini non-canonical-status guard removed | RED: `TestGeminiFailureReasons/503_with_an_HTML_body_is_unavailable_and_shows_no_HTML`: the error text `gemini error: HTTP 503 503 Service Unavailable: <html>...` carries the raw HTML body |
+| M3: Tencent `RequestLimitExceeded.*` / `InternalError.*` family loop removed | RED: both new rows: `ClassifyEngineError = "engine", want "rate_limit"` and `"engine", want "unavailable"` |
+| M4 (extra, for R1): DeepL appends the request's Authorization header to its message | RED in every `TestDeepLFailureReasons` case: the error text `... DeepL-Auth-Key 0123abcd-...:fx` contains a configured secret |
+| Sources restored from the pristine copy | `ok` |
+
+### Re-run
+
+- `gofmt -l internal/engine`: empty. `go vet ./internal/engine/`: no finding in a test file (only the existing `non-constant format string` lines in production files, which the suite's `-vet=off` already accounts for).
+- `go test -vet=off ./internal/engine/ -run 'FailureReasons|SuccessUnchanged' -count=1 -v`: all PASS, including the new Gemini and Tencent cases.
+- `bash scripts/test-unit.sh`: **EXIT=0**. Go: 20 `ok` packages, no FAIL. Frontend: 82 files and 895 tests passed. Release scripts: all `ok`.
+
+Verdict for the round: GREEN, no blocking issue; production code needs no change.
+
+Build-environment note: the PreToolUse hook again refused the issue-212 build-env prefix (it attributes the session to run 214 and offers that run's prefix). I ran the Go and suite commands with no prefix and did not use run 214's environment. No Rust or Playwright step is involved.

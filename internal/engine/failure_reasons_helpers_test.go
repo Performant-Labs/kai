@@ -41,9 +41,12 @@ func providerServer(t *testing.T, status int, contentType, body string) *httptes
 }
 
 // assertFailureReason checks one provider failure the way the user meets it: the error is a typed
-// *engine.HTTPError (not text), the classifier puts it in wantKind, the detail the result pane
-// shows (translate.SanitizeDetail of the error text, as failurePayload builds it) carries none of
-// the configured secrets, and the text has no fmt artifact.
+// *engine.HTTPError (not text), the classifier puts it in wantKind, the engine's own error text
+// carries none of the configured secrets, and the text has no fmt artifact.
+//
+// The secrets are checked against err.Error(), NOT against translate.SanitizeDetail(err.Error()):
+// the sanitizer masks sk- keys, URL queries, key= pairs, Bearer tokens and HTML for every engine,
+// so on the sanitized text this check could never fail whatever the engine put in its message.
 func assertFailureReason(t *testing.T, err error, wantKind string, secrets ...string) {
 	t.Helper()
 	if err == nil {
@@ -55,10 +58,9 @@ func assertFailureReason(t *testing.T, err error, wantKind string, secrets ...st
 	if got := translate.ClassifyEngineError(err); got != wantKind {
 		t.Errorf("ClassifyEngineError = %q, want %q (error text %q)", got, wantKind, err.Error())
 	}
-	shown := translate.SanitizeDetail(err.Error())
 	for _, s := range secrets {
-		if s != "" && strings.Contains(shown, s) {
-			t.Errorf("the shown detail %q contains a configured secret", shown)
+		if s != "" && strings.Contains(err.Error(), s) {
+			t.Errorf("the error text %q contains a configured secret", err.Error())
 		}
 	}
 	if strings.Contains(err.Error(), "%!(") {

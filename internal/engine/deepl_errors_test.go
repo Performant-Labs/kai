@@ -8,7 +8,6 @@ import (
 
 	"cnb.cool/dtapp/kai/internal/engine"
 	"cnb.cool/dtapp/kai/internal/model"
-	"cnb.cool/dtapp/kai/internal/translate"
 )
 
 // Issue #149 (Run C, #212): DeepL failures are judged by the HTTP status BEFORE the body is
@@ -48,8 +47,10 @@ func TestDeepLFailureReasons(t *testing.T) {
 				t.Fatalf("no error; got result %+v", res)
 			}
 			assertFailureReason(t, err, tc.want, key)
-			if shown := translate.SanitizeDetail(err.Error()); strings.Contains(strings.ToLower(shown), "<html") || strings.Contains(shown, "<title") {
-				t.Errorf("the shown detail %q carries the raw HTML body", shown)
+			// On the engine's own text, not the sanitized one: SanitizeDetail replaces HTML for
+			// every engine, so only err.Error() shows whether deeplHTTPError kept the page out.
+			if text := err.Error(); strings.Contains(strings.ToLower(text), "<html") || strings.Contains(text, "<title") {
+				t.Errorf("the error text %q carries the raw HTML body", text)
 			}
 		})
 	}
