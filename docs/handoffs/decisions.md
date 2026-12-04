@@ -1115,3 +1115,9 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
   `internal/service` all pass (the 3 TestServiceClose* tests and both hot-reload controls PASS).
   `bash scripts/test-unit.sh` passed on consecutive runs (20 Go packages ok, 82 files / 891
   frontend tests), with 0 `fdopendir` in the logs.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (T, GREEN)
+- **Decided:** verdict PASS. The suite is GREEN: `bash scripts/test-unit.sh` exit 0 three times, 0 `fdopendir`, 82 files / 891 frontend tests; `-race` clean on `internal/settings`, `internal/translate`, `internal/service`. T replaced the three interface-assertion `Close` helpers with direct `svc.Close()` calls (test-only), so a missing `Close` is now a compile error.
+- **Assumed:** the unchanged `go vet` `fmt.Errorf` warnings (5, in files this run did not touch) are pre-existing and out of scope; the suite runs `-vet=off`.
+- **Hedged:** the build-env prefix was refused again (the hook named issue 214 this time). T ran test commands with no prefix and did not borrow another run's prefix. O should check the session-to-run attribution.
+- **Evidence:** against a no-op `Close` (scratch copy), `TestServiceCloseReleasesWatcher` and `TestServiceCloseCancelsPendingReload` fail (goroutines 2 not 0, font_size 180 not 120, "OnChange was called after Close"); with the timer cancel and `closed` check removed, `TestServiceCloseCancelsPendingReload` still fails.

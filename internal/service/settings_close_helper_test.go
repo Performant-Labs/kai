@@ -13,13 +13,7 @@ import (
 func closeSettingsOnCleanup(t *testing.T, st *settings.Service) {
 	t.Helper()
 	t.Cleanup(func() {
-		// Through an interface so this package compiles while Close does not exist yet.
-		c, ok := any(st).(interface{ Close() error })
-		if !ok {
-			t.Errorf("Close: settings.Service has no Close() error method (#186)")
-			return
-		}
-		if err := c.Close(); err != nil {
+		if err := st.Close(); err != nil {
 			t.Errorf("settings.Service.Close: %v", err)
 		}
 	})

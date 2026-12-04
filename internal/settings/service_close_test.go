@@ -16,22 +16,6 @@ import (
 // watcher (and any pending debounced reload) and returns only once it has let go of the
 // directory, so a test can close what it opens before the directory is removed.
 
-// closeService calls Service.Close. It goes through an interface so this package still compiles
-// while Close does not exist: the tests then fail on this message instead of on a build error.
-func closeService(svc *Service) error {
-	c, ok := any(svc).(interface{ Close() error })
-	if !ok {
-		return errNoClose
-	}
-	return c.Close()
-}
-
-type noCloseError struct{}
-
-func (noCloseError) Error() string { return "settings.Service has no Close() error method (#186)" }
-
-var errNoClose error = noCloseError{}
-
 // newTestService opens a Service on dir and closes it when the test ends. Cleanups run last in,
 // first out, so for a dir made by t.TempDir() before this call the service is closed before the
 // directory is removed.
@@ -49,7 +33,7 @@ func newTestService(t *testing.T, dir string) *Service {
 func closeOnCleanup(t *testing.T, svc *Service) {
 	t.Helper()
 	t.Cleanup(func() {
-		if err := closeService(svc); err != nil {
+		if err := svc.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
 	})
@@ -106,11 +90,11 @@ func TestServiceCloseReleasesWatcher(t *testing.T) {
 	}
 	if got := watcherGoroutines(); got <= baseline {
 		// The probe must see the running watcher, or the check after Close proves nothing.
-		_ = closeService(svc)
+		_ = svc.Close()
 		t.Fatalf("watcher goroutines after NewService = %d, baseline %d: the probe does not see the watcher", got, baseline)
 	}
 
-	if err := closeService(svc); err != nil {
+	if err := svc.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if got := waitWatchers(baseline, time.Second); got != baseline {
@@ -156,7 +140,7 @@ func TestServiceCloseCancelsPendingReload(t *testing.T) {
 	}
 	// Let the watcher see the write and start its 500 ms debounce, then close inside it.
 	time.Sleep(150 * time.Millisecond)
-	if err := closeService(svc); err != nil {
+	if err := svc.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -180,10 +164,10 @@ func TestServiceCloseTwiceIsSafe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
-	if err := closeService(svc); err != nil {
+	if err := svc.Close(); err != nil {
 		t.Fatalf("first Close: %v", err)
 	}
-	if err := closeService(svc); err != nil {
+	if err := svc.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
 }
