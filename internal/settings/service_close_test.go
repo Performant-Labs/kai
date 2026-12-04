@@ -78,6 +78,21 @@ func waitWatchers(want int, d time.Duration) int {
 	return got
 }
 
+// waitDebounceArmed polls until the service has a debounced reload pending, for at most d.
+func waitDebounceArmed(svc *Service, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		svc.mu.RLock()
+		armed := svc.debounce != nil
+		svc.mu.RUnlock()
+		if armed {
+			return true
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return false
+}
+
 // Close lets go of the directory: the watcher goroutines it started are gone, and an edit to
 // settings.json after Close no longer reaches the service.
 func TestServiceCloseReleasesWatcher(t *testing.T) {
@@ -138,8 +153,13 @@ func TestServiceCloseCancelsPendingReload(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"font_size":180}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Let the watcher see the write and start its 500 ms debounce, then close inside it.
-	time.Sleep(150 * time.Millisecond)
+	// Wait until the watcher has seen the write and armed its 500 ms debounce, then close inside
+	// it. Without this check a slow watcher could leave nothing pending at Close, and the test
+	// would pass without exercising the cancel.
+	if !waitDebounceArmed(svc, 2*time.Second) {
+		_ = svc.Close()
+		t.Fatal("the watcher never armed a debounced reload for the write: nothing to cancel")
+	}
 	if err := svc.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
