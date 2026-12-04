@@ -28,6 +28,9 @@
     ],
     "buildOutput": [
       "pkg/swiftbridge/*.a"
+    ],
+    "app": [
+      "frontend/**"
     ]
   },
   "mergeMode": "auto",
@@ -45,5 +48,6 @@
   "defaultIsolationLevel": "worktree",
   "gitHooks": {
     "required": false
-  }
+  },
+  "trackerTokenVar": "AFTERSIGHT_TRACKER_TOKEN"
 }
