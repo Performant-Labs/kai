@@ -47,3 +47,9 @@
 - **Assumed:** F's evidence.md covers the unchanged-code facts the tests rely on, and my spot-checks relied only on code in the diff, so I added no entries.
 - **Hedged:** #201's live behavior on a non-English macOS is unverified (source text plus compilation only), so the PR should say `Refs #201`. golangci-lint could not run because the installed binary is older than go1.27. The plugin hook again refused the issue-212 build-env prefix (it named run 214), so I ran with no prefix under the plugin's own guard and did not use another run's environment.
 - **Evidence:** `bash scripts/test-unit.sh` EXIT=0. The verbose run of the 19 tests is all PASS. The mutation runs failed with `ClassifyEngineError = "engine"/"rate_limit", want "quota"`. `gofmt -l` is clean and `bridge_common.swift` has no NUL bytes.
+
+## A (anti-duplication gate, Phase 7) — 2026-12-04
+- **Decided:** PASS. Diff 7e3fb51..ceb3d63 extends `engine.HTTPError`/`withText`, the per-engine helper pattern of `googleHTTPError`, the `BridgeErr*` three-place contract and `writeCString`. `ClassifyEngineError` is untouched, and none of handoff-A's six parallel-path triggers fired.
+- **Assumed:** The map reconstructed in handoff-A.md is the Reuse map, since the brief has no survey.
+- **Hedged:** Three warns, none blocking: the Anthropic and Gemini kind tables partly restate the status map; the three LLM SDK conversions repeat a shape that the differing SDK types justify; `enginelimits/plan.go` now imports `internal/i18n`.
+- **Evidence:** read the diff of every non-test file in full, plus handoff-A.md and handoff-F.md. I did not run the suite; T-green did.
