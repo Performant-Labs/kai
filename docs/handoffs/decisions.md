@@ -1095,3 +1095,23 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
   was called after Close". The frontend leg passes 82 files / 891 tests. Six of seven #139
   mutations (in scratch copies) fail the converted tests; the survivor is the equivalent mutant
   above.
+
+## 0213-run-t-test-infra — Run T: test infrastructure (#135, #139, #186, #157) — 2026-12-04 (F)
+- **Decided:** #186 is implemented as `settings.Service.Close()` in `internal/settings/service.go`,
+  the only production file. The service owns its fsnotify watcher in place of
+  `viper.WatchConfig`, which cannot be stopped. viper's loop behaviour is kept: it watches the
+  directory, reacts to Write/Create of `settings.json` or a change of its symlink target,
+  re-reads the file before the `saving` guard and the 500 ms debounce, and ends when the file is
+  removed or on a watcher error. Close sets `closed` and stops the timer under `mu`, then closes
+  the watcher and waits for the loop to exit. A second call is a no-op (`sync.Once`). The
+  debounce state moved under `s.mu` (no separate `timerMu`), which also puts `ReadInConfig` under
+  the lock that `Unmarshal` already held.
+- **Assumed:** calling Close at app shutdown is not needed (A finding 4). The process exits, and
+  the `main.go` `OnShutdown` hook is in run E's area, so it was left alone.
+- **Hedged:** viper calls `os.Exit(1)` when it cannot create a watcher. The new code logs the
+  error and continues without hot reload. This is the one behaviour change, and it is recorded in
+  handoff-F.md as a deviation.
+- **Evidence:** `go test -race` on `internal/settings`, `internal/translate` and
+  `internal/service` all pass (the 3 TestServiceClose* tests and both hot-reload controls PASS).
+  `bash scripts/test-unit.sh` passed on consecutive runs (20 Go packages ok, 82 files / 891
+  frontend tests), with 0 `fdopendir` in the logs.
