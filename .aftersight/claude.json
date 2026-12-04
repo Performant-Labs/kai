@@ -1,5 +1,5 @@
 {
-  "release": "claude-pipeline-v0.4.0",
+  "release": "claude-pipeline-v0.5.2",
   "gate": {
     "DUAL_REVIEW_MODEL": "deepseek-flash",
     "DUAL_REVIEW_PROVIDER": "deepseek",
