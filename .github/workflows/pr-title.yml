@@ -68,7 +68,10 @@ jobs:
           set -eu
           # Read the title again: the previous step may have changed it.
           title=$(gh pr view "$PR_NUMBER" --json title --jq .title)
-          if printf '%s' "$title" | grep -Eq '^(Implements|feat: implement) #[0-9]+'; then
+          # Anchored like the rewrite step: only the bare default fails here. A descriptive title
+          # that happens to start with the same words ("feat: implement #42 dark-mode toggle")
+          # is left to the length check below.
+          if printf '%s' "$title" | grep -Eq '^(Implements|feat: implement) #[0-9]+\.?$'; then
             echo "::error title=pr-title::The title \"$title\" is the pipeline default. The title becomes the squash-commit subject on master: say what changed."
             exit 1
           fi
