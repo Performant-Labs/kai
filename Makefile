@@ -188,7 +188,9 @@ check-cross: ## 交叉编译验证（darwin/arm64 开 CGO；过滤 ld:warning）
 # 	GOOS=darwin GOARCH=amd64 go build ./... 2>&1 | grep -v 'ld: warning' || true
 	@echo "==> 交叉编译验证完成"
 
-check-server: ## Wails server mode compiles (-tags server, for the headless UI walkthrough, #242; needs frontend/dist)
+check-server: ## Wails server mode compiles (-tags server, for the headless UI walkthrough, #242); a missing frontend/dist gets a placeholder that is removed afterwards
+	@ph=; if [ ! -e frontend/dist ]; then ph=1; mkdir frontend/dist && : > frontend/dist/index.html; fi; \
+	trap 'if [ -n "$$ph" ]; then rm -rf frontend/dist; fi' EXIT; \
 	go build -tags server -o /dev/null .
 
 check: lint-go lint-go-fix lint-frontend check-server test-go test-frontend fuzz-go vuln-go ## 检查和测试（全部）

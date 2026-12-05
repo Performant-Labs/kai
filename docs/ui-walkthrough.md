@@ -25,10 +25,16 @@ Start the binary with `HOME` set to a fresh temp dir, so it never reads or write
 ```bash
 mkdir "$tmpdir/home"
 port=18247                                                # a free port; for example 18000 + the issue number
-lsof -nP -iTCP:"$port" -sTCP:LISTEN && echo "port $port is taken"
+if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then echo "port $port is taken"; exit 1; fi
 HOME="$tmpdir/home" WAILS_SERVER_PORT="$port" "$tmpdir/kai-server" >"$tmpdir/server.log" 2>&1 &
 server=$!
-until curl -fsS -o /dev/null "http://localhost:$port/health"; do sleep 0.2; done
+ready=
+for _ in $(seq 1 150); do                                 # at most about 30 s
+  if curl -fsS -o /dev/null "http://localhost:$port/health" 2>/dev/null; then ready=1; break; fi
+  kill -0 "$server" 2>/dev/null || break                  # the server exited: stop waiting
+  sleep 0.2
+done
+if [ -z "$ready" ]; then echo "server not ready; see $tmpdir/server.log"; kill "$server" 2>/dev/null; exit 1; fi
 # ... walk the pages ...
 kill "$server"; wait "$server"
 ```

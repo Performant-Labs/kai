@@ -67,6 +67,8 @@ else
   has "names the existing wails3 task build:server" 'build:server'
   has "runs the server with HOME set to a fresh temp dir" 'HOME=.*(mktemp|temp|tmp)'
   has "stops the server afterwards" 'kill'
+  has "the readiness wait is bounded and stops when the server exits" 'kill -0'
+  has "a taken port aborts the start" 'is taken"; exit 1'
   has "names the default port 8080" '8080'
   has "names the WAILS_SERVER_PORT override" 'WAILS_SERVER_PORT'
   has "walks the pages in headless Chromium" 'headless'
