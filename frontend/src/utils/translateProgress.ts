@@ -2,7 +2,7 @@
 //
 // Nothing in the frontend decides by a timer that a translation is over any more. A request is open
 // from the moment the window sends it until every engine the backend started has reported (a
-// translation, a failure or a cancel), or the call itself failed; the user can end it earlier with
+// translation or a failure) or was stopped, or the call itself failed; the user can end it earlier with
 // Cancel. This module holds what that needs and nothing else: naming a request, deciding when it
 // has settled (requestSettled), and turning what is known about a running engine into the one
 // progress line the window shows (progressLine).
@@ -12,7 +12,7 @@
 // from the backend's started_at_ms, so a skew between the two clocks cannot show. The 1 s tick
 // that re-reads the clock, and the i18n copy the line is rendered with, live in the components.
 
-import { allReported, type PaneResult } from './resultPane.ts';
+import { allReported, type CancelRecord, type PaneResult } from './resultPane.ts';
 
 /**
  * How long an engine may stay silent before its progress line says "still waiting". It is not a
@@ -37,15 +37,17 @@ export function newRequestID(): string {
 /**
  * Whether a request has settled: the backend call has returned (started is the list of engines it
  * says it started; null while the call is still pending) and every one of those engines has an
- * entry in results, whatever its outcome. An empty list settles at once (nothing was started).
+ * entry in results, whatever its outcome, or was stopped by the user (the cancel record, issue
+ * #211; it defaults to no engine stopped). An empty list settles at once (nothing was started).
  * Only the started list counts, never the window's own idea of which engines are enabled, so a
  * registry and a config that disagree cannot leave a request open forever.
  */
 export function requestSettled(
   started: string[] | null,
   results: Record<string, PaneResult>,
+  cancelled?: CancelRecord,
 ): boolean {
-  return started !== null && allReported(started, results);
+  return started !== null && allReported(started, results, cancelled);
 }
 
 /** What the window knows about one running engine. */

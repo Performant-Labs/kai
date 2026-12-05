@@ -104,6 +104,8 @@ export const zh: Dict = {
     failedUnsupported: '{engine} 不支持该语言对',
     copy: '将翻译结果复制到剪贴板',
     copyBack: '将回译复制到剪贴板',
+    useBack: '将回译放入源文本框',
+    counts: '{characters} 个字符 · {words} 个词',
     result: '翻译结果',
     noResult: '暂无结果',
     activeEngines: '已启用引擎',

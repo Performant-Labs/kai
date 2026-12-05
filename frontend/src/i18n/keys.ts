@@ -110,6 +110,8 @@ export type Dict = {
     failedUnsupported: string;
     copy: string;
     copyBack: string;
+    useBack: string;
+    counts: string;
     result: string;
     noResult: string;
     activeEngines: string;
