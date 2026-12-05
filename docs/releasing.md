@@ -49,6 +49,15 @@ first release on a Mac, create the signing certificate (`scripts/release-cert.sh
 key up as a `.p12`, and mark the backup with `touch bin/release/kai-release-key.backed-up` —
 the workflow checks for that marker before anything else.
 
+**One release path.** Pushing the tag (`release.sh` does it) also starts the **verification
+build** on GitHub (`.github/workflows/release-kai.yml`, see "Automated verification build"
+below): it builds, verifies and packages the same tag on a clean runner, ad-hoc signed, and keeps
+the files only as a workflow artifact that is never published. The release itself comes only from
+the release Mac: `release.sh` runs `scripts/release-local.sh`, which signs with "Kai Release",
+packages and creates the draft (see "The release Mac: `scripts/release-local.sh`" below). In this
+document "the workflow" is `release.sh`; the GitHub job is always "the verification build". A
+person reads the verification build's result before publishing the draft.
+
 ## Where the version number lives
 
 **The git tag `vX.Y.Z` is the source of truth.** The tree at that tag must build an app that
@@ -140,7 +149,7 @@ certificate or notarization.
   `identifier "com.performantlabs.kai" and certificate root = H"<its SHA-1>"` (a self-signed
   certificate is its own root), which does not change between builds, so grants survive rebuilds on
   the release Mac. **Unverified:** that they also survive an update on another person's Mac (this
-  repo's earlier notes say a self-signed certificate "does not help on other people's Macs"); #36
+  repo's notes once said a self-signed certificate "does not help on other people's Macs"); #36
   tracks checking it with two releases on a second Mac. Until then keep the standing Known Issues
   line below.
 - **The key is the identity.** Lose it and every user grants permissions again once; leak it and
@@ -218,7 +227,7 @@ promise auto-update.
    This is outward-facing. Confirm with whoever is driving the release before publishing, every
    time.
 
-**`.github/workflows/release.yml` is not used for this fork's releases** (see "Automated release (draft)" below for the one that is). It is upstream's,
+**`.github/workflows/release.yml` is not used for this fork's releases** (see "The release Mac: `scripts/release-local.sh`" below for what is; "Automated verification build" covers the one GitHub workflow that builds a release tag). It is upstream's,
 kept close to upstream's so upstream changes still merge, except that its Windows jobs were removed
 on 2026-12-03 (Kai is macOS only). It builds two macOS targets on billed hosted runners (one of
 which, amd64, this fork does not ship), expects CNB, PostHog and
@@ -226,7 +235,7 @@ signing secrets this fork does not have (empty tokens would be baked into the bi
 release step targets a channel no installed app watches. Revisit it if this fork gains a
 Developer ID and a working update channel.
 
-## Automated release (draft)
+## The release Mac: `scripts/release-local.sh`
 
 **`scripts/release-local.sh vX.Y.Z` does steps 11 to 16 in one command, on your Mac.** Run it from
 a checkout of `master` after the release PR is merged and the tag is pushed (steps 1 to 10):
@@ -261,12 +270,43 @@ What stays manual, on purpose:
   token that can start CI on it, which `GITHUB_TOKEN` cannot; that is a later phase of
   [#31](https://github.com/Performant-Labs/kai/issues/31).
 
-**Why not a hosted runner.** `.github/workflows/release-kai.yml` does the same on a GitHub-hosted
-runner when a `vX.Y.Z` tag is pushed, but it cannot build the app today: the first run (v0.3.1)
-failed to compile `apple_correct.swift` because the app targets a newer Apple SDK than the
-`macos-26` runner has. It stays in the repository, using the same `release-gates.sh`, for when a
-runner with the right SDK exists; until then a tag push runs it and it fails at the build step,
-after the gates, without creating anything.
+## Automated verification build
+
+**`.github/workflows/release-kai.yml` is a verification build, never a release** (owner decision,
+2026-12-04, [#210](https://github.com/Performant-Labs/kai/issues/210)). A `vX.Y.Z` tag push runs
+it, and a person can run it by hand for an existing tag (Actions > Release verification > Run
+workflow). On the GitHub-hosted `xcode-27` image, with Xcode 27.1 pinned through `DEVELOPER_DIR`
+(the version the release Mac builds with), it:
+
+1. checks the tag name and runs `scripts/release-gates.sh vX.Y.Z --no-release-check` (the tag is
+   on `origin/master` and CI on that commit passed; it makes no release, so it does not look for
+   one);
+2. checks the version files and CHANGELOG (`release-check-version.sh`) and builds the notes;
+3. builds with `make darwin-package VERSION=X.Y.Z`, ad-hoc signed and with no token, then runs
+   `release-tree-check.sh`, `release-verify.sh` and `release-package.sh`;
+4. uploads the files as the workflow artifact `kai-X.Y.Z-verification-adhoc`, and nothing else.
+
+It creates no GitHub Release, draft or otherwise; its token is read-only; no secret reaches it,
+because the "Kai Release" key stays on the release Mac (see "Signing"). Its files are ad-hoc
+signed, so an install of them loses its permission grants on every update: never publish or hand
+them out. What it adds is a second build of the tag on a clean machine, apart from the release
+Mac, so a tag that only builds because of something installed on that Mac shows up.
+
+It runs beside `release-local.sh`, which leaves its check run (`Build, verify, package`) out of
+the CI gate because it is usually still in progress then. The two use that name in three places
+(the job's `name:`, the verification build's and `release-local.sh`'s `EXCLUDE_CHECK`), and
+`scripts/release.test.sh` checks they agree.
+
+**What a failed verification build means for a release.** It does not stop `release-local.sh` and
+does not touch the draft, so a person reads it before publishing (`gh run list --workflow
+release-kai.yml`, then the failing step):
+
+- A failure in the gates, the version check, the build, the tree check, `release-verify.sh` or
+  packaging is a fault in the tag until shown otherwise. Do not publish the draft; fix the fault
+  and release the next patch version.
+- A failure of the runner itself (the image no longer has the pinned Xcode, a hosted-runner
+  outage) says nothing about the tag. It does not block the release, but record it in the release
+  checklist issue as an override, the same as any failing check (see "Were the tests run?").
 
 ## What a build changes in the tree
 

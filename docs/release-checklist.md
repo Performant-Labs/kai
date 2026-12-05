@@ -114,6 +114,7 @@ CI and the verify script cannot see these. Install the built app to `/Applicatio
   `docs/releasing.md` ("Release notes preface") in front. Nothing else is added (the Accessibility
   warning is already in its Known Issues). Read it once as a stranger would
 - [ ] 25. **Explicit go-ahead obtained** to publish
+  - First check the tag's **Release verification** run passed: `gh run list --repo Performant-Labs/kai --workflow release-kai.yml --branch vX.Y.Z` lists the run the tag push started. A hand re-run started from `master` is listed under `master` instead (`gh run list --repo Performant-Labs/kai --workflow release-kai.yml --event workflow_dispatch`), so re-check a failed tag run with "Re-run jobs" on that run, which keeps it under the tag. `release-local.sh` leaves that run out of its CI gate, so a failure shows up only here. Read a failed run before publishing (docs/releasing.md, "What a failed verification build means for a release")
 - [ ] 26. **Create the release**
   - `gh release create vX.Y.Z Kai-X.Y.Z-darwin-arm64.zip updater-Kai-X.Y.Z-darwin-arm64.zip Kai-X.Y.Z-darwin-arm64.dmg SHA256SUMS --notes-file <notes> --repo Performant-Labs/kai --verify-tag`
 - [ ] 27. **Review the published Release page**: all four assets present (zip, `updater-` zip, disk image, `SHA256SUMS`), notes render, known issues visible
