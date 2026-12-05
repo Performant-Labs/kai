@@ -142,7 +142,12 @@ describe('backMoveText (#133)', () => {
     expect(typeof f, 'utils/backTranslation.ts must export backMoveText()').toBe('function');
     return (f as typeof move)(b, displayed, engine);
   };
-  const shown = acceptBack(answer({ result: '  Necesito los puntos clave  ' }), 'I need the bullet points', 'google', 'es')!;
+  const shown = acceptBack(
+    answer({ result: '  Necesito los puntos clave  ' }),
+    'I need the bullet points',
+    'google',
+    'es',
+  )!;
 
   it('moves exactly the back-translation on screen (as accepted, trimmed), never the translation', () => {
     expect(move(shown, 'I need the bullet points', 'google')).toBe('Necesito los puntos clave');
@@ -150,7 +155,12 @@ describe('backMoveText (#133)', () => {
 
   it('has nothing to move while no back-translation is on screen: none yet, working, failed or empty', () => {
     expect(move(null, 'I need the bullet points', 'google')).toBeNull();
-    const failed = acceptBack(answer({ status: 'failed', result: '' }), 'I need the bullet points', 'google', 'es');
+    const failed = acceptBack(
+      answer({ status: 'failed', result: '' }),
+      'I need the bullet points',
+      'google',
+      'es',
+    );
     expect(move(failed, 'I need the bullet points', 'google')).toBeNull();
     const empty = acceptBack(answer({ result: '   ' }), 'I need the bullet points', 'google', 'es');
     expect(move(empty, 'I need the bullet points', 'google')).toBeNull();

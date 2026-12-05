@@ -18,9 +18,10 @@ type Args = {
 const PATH = './selectOnFocus.ts';
 async function load(): Promise<(a: Args) => boolean> {
   const m = (await import(/* @vite-ignore */ PATH).catch(() => ({}))) as Record<string, unknown>;
-  expect(typeof m.keepSelectAllOnMouseUp, 'utils/selectOnFocus.ts must export keepSelectAllOnMouseUp()').toBe(
-    'function',
-  );
+  expect(
+    typeof m.keepSelectAllOnMouseUp,
+    'utils/selectOnFocus.ts must export keepSelectAllOnMouseUp()',
+  ).toBe('function');
   return m.keepSelectAllOnMouseUp as (a: Args) => boolean;
 }
 const focusing = { focusClick: true, length: 20, composing: false };
@@ -39,7 +40,9 @@ describe('keepSelectAllOnMouseUp (#170 section 1)', () => {
 
   it('a click in a field that already has the focus behaves normally', async () => {
     const keep = await load();
-    expect(keep({ ...focusing, focusClick: false, selectionStart: 7, selectionEnd: 7 })).toBe(false);
+    expect(keep({ ...focusing, focusClick: false, selectionStart: 7, selectionEnd: 7 })).toBe(
+      false,
+    );
   });
 
   it('never while an IME composition is active', async () => {

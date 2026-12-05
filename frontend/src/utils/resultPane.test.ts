@@ -204,7 +204,11 @@ describe('failureMessage (#96 surfacing failure reasons)', () => {
 
   for (const [kind, key, action] of kinds) {
     it(`maps ${kind} to ${key} with {engine}, detail = raw error, action = ${action}`, () => {
-      const r = failureMessage({ engine: 'google', error: 'raw detail', error_kind: kind }, t, 'Google');
+      const r = failureMessage(
+        { engine: 'google', error: 'raw detail', error_kind: kind },
+        t,
+        'Google',
+      );
       if (key === 'translate.failed') {
         expect(r.headline).toMatch(/^translate\.failed(\[Google\])?$/);
       } else {
@@ -216,7 +220,11 @@ describe('failureMessage (#96 surfacing failure reasons)', () => {
   }
 
   it('pair on apple keeps the existing system-settings copy (failedPair)', () => {
-    const r = failureMessage({ engine: 'apple', error: 'Unable to Translate', error_kind: 'pair' }, t, 'Apple');
+    const r = failureMessage(
+      { engine: 'apple', error: 'Unable to Translate', error_kind: 'pair' },
+      t,
+      'Apple',
+    );
     expect(r.headline.startsWith('translate.failedPair')).toBe(true);
     expect(r.detail).toBe('Unable to Translate');
     expect(r.action).toBeNull();
@@ -243,7 +251,11 @@ describe('failureMessage (#96 surfacing failure reasons)', () => {
   });
 
   it('ignores the retired camelCase field', () => {
-    const legacy = { engine: 'e', error: 'x', errorKind: 'not_configured' } as unknown as PaneResult;
+    const legacy = {
+      engine: 'e',
+      error: 'x',
+      errorKind: 'not_configured',
+    } as unknown as PaneResult;
     const r = failureMessage(legacy, t, 'E');
     expect(r.headline).toMatch(/^translate\.failed(\[E\])?$/);
     expect(r.action).toBeNull();
@@ -265,7 +277,9 @@ describe('failureMessage (#96 surfacing failure reasons)', () => {
       error: 'e',
       error_kind: 'rate_limit',
     };
-    expect(failureMessage(bindingsShaped, t, 'Google').headline).toBe('translate.failedRateLimit[Google]');
+    expect(failureMessage(bindingsShaped, t, 'Google').headline).toBe(
+      'translate.failedRateLimit[Google]',
+    );
   });
 });
 
@@ -275,10 +289,18 @@ describe('failureMessage (#96 surfacing failure reasons)', () => {
 // > failed (requested) > idle. Manual edits are NOT an input (an edit alone never yields 'result').
 // statusDot/statusDots gain an explicit 4th `requested` argument; DotState gains 'idle'.
 describe('paneState (#81 idle vs failed)', () => {
-  const base = { hasEngines: true, engine: 'google', results: {}, loading: false, requested: false };
+  const base = {
+    hasEngines: true,
+    engine: 'google',
+    results: {},
+    loading: false,
+    requested: false,
+  };
 
   it('no active engine -> no-engine (wins over everything)', () => {
-    expect(paneState({ ...base, hasEngines: false, loading: true, requested: true })).toBe('no-engine');
+    expect(paneState({ ...base, hasEngines: false, loading: true, requested: true })).toBe(
+      'no-engine',
+    );
   });
 
   it('nothing requested, not loading -> idle (not failed)', () => {
@@ -290,9 +312,9 @@ describe('paneState (#81 idle vs failed)', () => {
   });
 
   it('non-empty result -> result', () => {
-    expect(
-      paneState({ ...base, requested: true, results: { google: { result: 'hola' } } }),
-    ).toBe('result');
+    expect(paneState({ ...base, requested: true, results: { google: { result: 'hola' } } })).toBe(
+      'result',
+    );
   });
 
   it('result present also after a restore where loading is false and requested is true', () => {
@@ -306,17 +328,25 @@ describe('paneState (#81 idle vs failed)', () => {
   });
 
   it('requested, not loading, engine returned an empty result -> failed', () => {
-    expect(paneState({ ...base, requested: true, results: { google: { result: '' } } })).toBe('failed');
+    expect(paneState({ ...base, requested: true, results: { google: { result: '' } } })).toBe(
+      'failed',
+    );
   });
 
   it('an error payload (no result) after a request -> failed', () => {
     expect(
-      paneState({ ...base, requested: true, results: { google: { error: 'boom', errorKind: 'network' } } }),
+      paneState({
+        ...base,
+        requested: true,
+        results: { google: { error: 'boom', errorKind: 'network' } },
+      }),
     ).toBe('failed');
   });
 
   it('a result for ANOTHER engine does not make the active engine a result', () => {
-    expect(paneState({ ...base, requested: true, results: { deepl: { result: 'x' } } })).toBe('failed');
+    expect(paneState({ ...base, requested: true, results: { deepl: { result: 'x' } } })).toBe(
+      'failed',
+    );
   });
 
   it('idle stays idle when a stale empty results map is present and nothing was requested', () => {
@@ -382,13 +412,19 @@ describe('the cancel record (#129, #170 section 7)', () => {
     // The wait is over, nothing restored: not failed.
     expect(statusDot('google', {}, false, true, stopped)).toBe('cancelled');
     // Its previous result came back from the snapshot: the dot still says it was stopped.
-    expect(statusDot('google', { google: { engine: 'google', result: 'old' } }, false, true, stopped)).toBe(
-      'cancelled',
-    );
+    expect(
+      statusDot('google', { google: { engine: 'google', result: 'old' } }, false, true, stopped),
+    ).toBe('cancelled');
   });
 
   it('statusDots reads the record per engine; an engine that was not stopped keeps its own state', () => {
-    const dots = statusDots(ENGINES, { deepl: { engine: 'deepl', result: 'y' } }, true, true, record('google'));
+    const dots = statusDots(
+      ENGINES,
+      { deepl: { engine: 'deepl', result: 'y' } },
+      true,
+      true,
+      record('google'),
+    );
     expect(dots.google).toBe('cancelled');
     expect(dots.deepl).toBe('done');
     const running = statusDots(ENGINES, {}, true, true, record('google'));
@@ -399,7 +435,9 @@ describe('the cancel record (#129, #170 section 7)', () => {
 
   it('paneState: a stopped engine shows its restored entry as a result, while the request runs and after', () => {
     const results = { google: { engine: 'google', result: 'old translation' } };
-    expect(paneState({ ...base, results, loading: true, cancelled: record('google') })).toBe('result');
+    expect(paneState({ ...base, results, loading: true, cancelled: record('google') })).toBe(
+      'result',
+    );
     expect(paneState({ ...base, results, cancelled: record('google') })).toBe('result');
   });
 
@@ -409,12 +447,16 @@ describe('the cancel record (#129, #170 section 7)', () => {
   });
 
   it('paneState: a restored failure payload of a stopped engine is not drawn as a failure', () => {
-    const results = { google: { engine: 'google', result: '', error: 'boom', error_kind: 'network' } };
+    const results = {
+      google: { engine: 'google', result: '', error: 'boom', error_kind: 'network' },
+    };
     expect(paneState({ ...base, results, cancelled: record('google') })).toBe('idle');
   });
 
   it('paneState: the record only changes the stopped engine; another active engine still loads and fails as before', () => {
-    expect(paneState({ ...base, engine: 'deepl', loading: true, cancelled: record('google') })).toBe('loading');
+    expect(
+      paneState({ ...base, engine: 'deepl', loading: true, cancelled: record('google') }),
+    ).toBe('loading');
     expect(paneState({ ...base, engine: 'deepl', cancelled: record('google') })).toBe('failed');
   });
 
@@ -448,7 +490,10 @@ describe('restoreEngine (#170 section 7)', () => {
   };
 
   it('gives the engine its previous result and its previous manual edit back', () => {
-    const current = { results: {} as Record<string, PaneResult>, edited: new Map<string, string>() };
+    const current = {
+      results: {} as Record<string, PaneResult>,
+      edited: new Map<string, string>(),
+    };
     const out = need()(current, snapshot, 'google');
     expect(out.results.google).toEqual({ engine: 'google', result: 'old google' });
     expect(out.edited.get('google')).toBe('old google, edited by hand');
@@ -475,7 +520,10 @@ describe('restoreEngine (#170 section 7)', () => {
   });
 
   it('returns new values and changes neither the current state nor the snapshot', () => {
-    const current = { results: {} as Record<string, PaneResult>, edited: new Map<string, string>() };
+    const current = {
+      results: {} as Record<string, PaneResult>,
+      edited: new Map<string, string>(),
+    };
     const out = need()(current, snapshot, 'google');
     expect(out.results).not.toBe(current.results);
     expect(out.edited).not.toBe(current.edited);
@@ -489,10 +537,14 @@ describe('restoreEngine (#170 section 7)', () => {
 // Issue #80: an identity result (the source text, flagged by the service) is an ordinary result
 // for the pane and the dot; only the muted line differs.
 describe('identity result (#80)', () => {
-  const results: Record<string, PaneResult> = { apple: { engine: 'apple', result: 'src', identity: true } };
+  const results: Record<string, PaneResult> = {
+    apple: { engine: 'apple', result: 'src', identity: true },
+  };
 
   it('paneState is result', () => {
-    expect(paneState({ hasEngines: true, engine: 'apple', results, loading: false, requested: true })).toBe('result');
+    expect(
+      paneState({ hasEngines: true, engine: 'apple', results, loading: false, requested: true }),
+    ).toBe('result');
   });
 
   it('statusDot is done', () => {

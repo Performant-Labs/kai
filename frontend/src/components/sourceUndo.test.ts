@@ -185,7 +185,8 @@ describe('one writer: setSource (criterion 5)', () => {
 
   it('swap goes through setSource before translating', () => {
     const b = fnBody('swap');
-    const at = b.search(/setSource\(\s*activeDisplay\s*,\s*'program'\s*\)/);
+    // #170 section 11: the swap's step carries the pair from before, as a third argument.
+    const at = b.search(/setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/);
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeLessThan(b.indexOf('doTranslate()'));
     expect(b).not.toMatch(/\binput\s*=(?!=)/);

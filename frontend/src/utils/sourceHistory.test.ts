@@ -301,7 +301,15 @@ describe('undo after Clear and after swap (Decision G)', () => {
   // Issue #211 (#170 section 11), rewriting #118's text-only swap undo on purpose: a swap step
   // carries the pair from before the swap, and undo gives both back.
   it('undo after a swap returns the source text and the language pair from before the swap', () => {
-    const h = record(emptyHistory(), 'Good morning', 'Buenos días', 'program', T0, DEFAULT_LIMITS, EN_ES);
+    const h = record(
+      emptyHistory(),
+      'Good morning',
+      'Buenos días',
+      'program',
+      T0,
+      DEFAULT_LIMITS,
+      EN_ES,
+    );
     const u = undo(h, 'Buenos días', ES_EN)!;
     expect(u.text).toBe('Good morning');
     expect(u.pair).toEqual(EN_ES);
@@ -471,8 +479,19 @@ describe('caretAfterRestore (issue #144, Decision D)', () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed % n;
     };
-    const alphabet = ['a', 'b', ' ', '\n', '你', '\u{1F600}', '\u{1F601}', '\u{10600}', '\u{1F400}'];
-    const word = () => Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join('');
+    const alphabet = [
+      'a',
+      'b',
+      ' ',
+      '\n',
+      '你',
+      '\u{1F600}',
+      '\u{1F601}',
+      '\u{10600}',
+      '\u{1F400}',
+    ];
+    const word = () =>
+      Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join('');
     const isHigh = (u: number) => u >= 0xd800 && u <= 0xdbff;
     const isLow = (u: number) => u >= 0xdc00 && u <= 0xdfff;
     for (let i = 0; i < 2000; i++) {
@@ -484,7 +503,11 @@ describe('caretAfterRestore (issue #144, Decision D)', () => {
       expect(Number.isInteger(c), at).toBe(true);
       expect(c, at).toBeGreaterThanOrEqual(0);
       expect(c, at).toBeLessThanOrEqual(restored.length);
-      const split = c > 0 && c < restored.length && isHigh(restored.charCodeAt(c - 1)) && isLow(restored.charCodeAt(c));
+      const split =
+        c > 0 &&
+        c < restored.length &&
+        isHigh(restored.charCodeAt(c - 1)) &&
+        isLow(restored.charCodeAt(c));
       expect(split, at).toBe(false);
     }
   });
@@ -504,7 +527,15 @@ describe('a swap step carries the language pair (#170 section 11)', () => {
   const noPair = (r: { pair?: unknown } | null) => r?.pair ?? null;
 
   it('redo after undoing a swap re-applies the swapped pair, and undo again restores the earlier one', () => {
-    const h = record(emptyHistory(), 'Good morning', 'Buenos días', 'program', T0, DEFAULT_LIMITS, EN_ES);
+    const h = record(
+      emptyHistory(),
+      'Good morning',
+      'Buenos días',
+      'program',
+      T0,
+      DEFAULT_LIMITS,
+      EN_ES,
+    );
     const u = undo(h, 'Buenos días', ES_EN)!;
     expect(u.pair).toEqual(EN_ES);
     const r = redo(u.history, u.text, EN_ES)!;

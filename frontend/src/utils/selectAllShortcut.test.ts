@@ -9,9 +9,10 @@ import { describe, expect, it } from 'vitest';
 const PATH = './selectAllShortcut.ts';
 async function load(): Promise<(e: KeyboardEvent) => boolean> {
   const m = (await import(/* @vite-ignore */ PATH).catch(() => ({}))) as Record<string, unknown>;
-  expect(typeof m.isSelectAllShortcut, 'utils/selectAllShortcut.ts must export isSelectAllShortcut(e)').toBe(
-    'function',
-  );
+  expect(
+    typeof m.isSelectAllShortcut,
+    'utils/selectAllShortcut.ts must export isSelectAllShortcut(e)',
+  ).toBe('function');
   return m.isSelectAllShortcut as (e: KeyboardEvent) => boolean;
 }
 const key = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init);
