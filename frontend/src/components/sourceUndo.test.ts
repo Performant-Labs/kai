@@ -387,7 +387,7 @@ describe('undo never translates and never cancels (criterion 6, Decision F)', ()
       for (const bad of [
         /doTranslate/,
         /TranslateMulti/,
-        /cancelRequest/,
+        /stopRequest|abandonRequest/,
         /CancelTranslate/,
         /learnLangVariant/,
         /LearnLangVariant/,

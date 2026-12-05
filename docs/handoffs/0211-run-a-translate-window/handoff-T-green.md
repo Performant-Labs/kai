@@ -6,6 +6,31 @@
 **Handoff-F reviewed:** docs/handoffs/0211-run-a-translate-window/handoff-F.md
 **Handoff-T-red:** docs/handoffs/0211-run-a-translate-window/handoff-T-red.md
 
+## Round 2: test-only rework after S (#678), this round's changes
+S found no production defect and named five test repairs. All done; no `src/` file touched (`git diff --name-only` is three test files).
+1. `mountedStop.test.ts`: the old "keeps what an engine reported ... request-wide state stays the new one" test had vacuous `requested`/`requestedTo` assertions. I split it: "keeps what an engine reported before the Stop" (per-engine only) and a new "the request-wide state stays the new one when an engine reported" in a fresh window with no `seed()` (fill, land google only, Stop; asserts `requested` true, `requestedTo` 'en', Google Done, System Cancelled).
+2. `mountedStop.test.ts`: new "history Use while a request runs abandons it" (`CancelTranslate(id, '')` called, Stop button gone, restored entry shown, a late `apple` payload does not overwrite it).
+3. `mountedTextAreas.test.ts`: new "shows the count of the restored source text as soon as the window opens" (session in localStorage before `start()`, asserts `11 characters · 2 words`).
+4. `mountedStop.test.ts`: new "a cancelled payload for an engine the window did not stop is recorded" (lands `cancelled: true` for apple; result stays `A0`, dot Cancelled, no failure text).
+5. `sourceUndo.test.ts`: the dead `/cancelRequest/` forbidden pattern in the `applyUndo`/`applyRedo` pin is now `/stopRequest|abandonRequest/`.
+6. Cosmetic: `prettier --write` on `mountedStop.test.ts` and `mountedTextAreas.test.ts` (both failed `--check` before this round's edits too). No assertion changed.
+
+Verification, under the process guard:
+- `bash scripts/test-unit.sh`: exit 0, `PASS`. Frontend: Test Files 88 passed, **Tests 966 passed** (962 + 4 net new). `tsc --noEmit`: exit 0. Prettier clean on the three files.
+- **Mutation checks on a copy of `frontend/` in a `mktemp -d` (worktree untouched), each run of `mountedStop` + `mountedTextAreas` failed exactly one test:**
+
+| Mutant | Edit in the copy of `TranslateWindow.svelte` | Result |
+|---|---|---|
+| M1 | `wide: reported ? currentWide() : snapOf(snap)` to `wide: snapOf(snap)` | 1 failed: "the request-wide state stays the new one when an engine reported" |
+| M23 | drop `|| payload.cancelled` in `offResult` | 1 failed: "a cancelled payload for an engine the window did not stop is recorded" |
+| M27 | `sourceCounts` starts from `countText("")` | 1 failed: "shows the count of the restored source text" |
+| M29 | history Use without `abandonRequest()` | 1 failed: "history Use while a request runs abandons it" |
+
+  Unmutated copy: the three touched files 64/64 pass. (My first M27 edit matched nothing, a wrong search string; it was reported as not applied and redone correctly.)
+- Finding 5 pin: not mutation-run (a regex over source); it can now match a later `abandonRequest()` call in `applyUndo`.
+
+The sections below are from round 1 and still hold; the full-suite count there (962) is superseded by 966.
+
 ## Test repairs made in this phase (tests only, no production code)
 F flagged three older source-contract pins that forbid what the brief requires. All three were mine to repair (the brief listed siblings; these were missed):
 1. `frontend/src/components/sourceUndo.test.ts`, "swap goes through setSource before translating": the regex now allows the pair as a third argument, `setSource(activeDisplay, 'program'(, ...)?)` (#170 section 11). It still demands `setSource` with `'program'` before `doTranslate()`.

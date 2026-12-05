@@ -50,3 +50,9 @@ Rigor/arch gate: BLOCKED, overridden by André Angelantoni: Run A hit the three-
 - **Assumed:** with no `survey.md`, the brief's "Scope and decisions" section stands as the Reuse map.
 - **Hedged:** two warns only (a repeated lazy-init line in `tokenize.ts`, and the small `snapOf` copy in the window). Neither is worth a rework round.
 - **Evidence:** read the full diff of `TranslateWindow.svelte` and every changed util, checked `git diff --name-only` against the brief's forbidden list, and grepped for leftover `cancelRequest` callers and a second grapheme segmenter. Handoff: `docs/handoffs/0211-run-a-translate-window/handoff-A-dup.md`.
+
+## T, GREEN (Phase 7, round 2, test-only rework): 2026-12-04
+- **Decided:** PASS. Made S's five test repairs: the vacuous request-wide assertions now live in a distinguishing fresh-window test; added tests for history Use abandoning a running request, the restored session's source count, and an unsolicited `cancelled` payload; replaced the dead `/cancelRequest/` pin with `/stopRequest|abandonRequest/`. `bash scripts/test-unit.sh` exits 0 (frontend 966 tests), `tsc` clean. Mutants M1, M23, M27 and M29 each fail exactly one test on a copy. No production code changed.
+- **Assumed:** S's probe tests express the intended behavior (they match the brief's single abandon helper and ADR-0001); I adapted them to the file's helpers rather than copying them verbatim.
+- **Hedged:** the Clear-while-running mounted test S called optional is not added; Clear stays guarded by the source regex (M28). The focus guard and the Cmd+A highlight stay hand checks.
+- **Evidence:** the mutation table in `handoff-T-green.md` (round 2 section), run on a `mktemp -d` copy of `frontend/`.

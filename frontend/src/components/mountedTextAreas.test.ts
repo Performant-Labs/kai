@@ -116,9 +116,13 @@ const undoBtn = () => button(en.translate.undo)!;
 const redoBtn = () => button(en.translate.redo)!;
 const translateBtn = () => target.querySelector('button.u-btn--primary') as HTMLButtonElement;
 const clearBtn = () =>
-  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === en.translate.clearInput)!;
-const fromSel = () => target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
-const toSel = () => target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
+  [...target.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === en.translate.clearInput,
+  )!;
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const toSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
 const lastReq = () => h.translate.mock.calls.at(-1)![0] as { request_id: string; text: string };
 
 /** Typing into the source field: the value changes and the input event says how. */
@@ -142,7 +146,12 @@ const land = async (text: string) => {
   await flush();
 };
 const cmdA = (el: Element) => {
-  const e = new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true, cancelable: true });
+  const e = new KeyboardEvent('keydown', {
+    key: 'a',
+    metaKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
   el.dispatchEvent(e);
   return e;
 };
@@ -166,7 +175,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   localStorage.clear();
   h.handlers.clear();
-  for (const f of [h.plan, h.translate, h.cancel, h.learn, h.saveConfig, h.setClipboard]) f.mockClear();
+  for (const f of [h.plan, h.translate, h.cancel, h.learn, h.saveConfig, h.setClipboard])
+    f.mockClear();
   h.plan.mockReset();
   h.plan.mockResolvedValue({ switched: false, from: '', to: '' });
   h.translate.mockReset();
@@ -296,6 +306,21 @@ describe('the count line under each pane (#168, #170 section 2)', () => {
     expect(countLine('source')).toBe('1,234 characters · 412 words');
   });
 
+  it('shows the count of the restored source text as soon as the window opens', async () => {
+    localStorage.setItem(
+      'kai:translate:session',
+      JSON.stringify({
+        input: 'Hello world',
+        results: { google: { engine: 'google', result: 'Hola mundo' } },
+        requestedTo: 'es',
+        requested: true,
+      }),
+    );
+    await start();
+    expect((target.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Hello world');
+    expect(countLine('source')).toBe('11 characters · 2 words');
+  });
+
   it('typing updates it after the 1 s pause, never per keystroke: each keystroke restarts the pause', async () => {
     await start();
     await fill('Hello world');
@@ -353,13 +378,17 @@ describe('Undo after a swap restores the languages as well (#170 section 11)', (
     await flush();
     expect(source().value).toBe('Bonjour');
     expect([fromSel().value, toSel().value]).toEqual(['fr', 'en']);
-    expect(h.saveConfig).toHaveBeenLastCalledWith(expect.objectContaining({ default_from: 'fr', default_to: 'en' }));
+    expect(h.saveConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({ default_from: 'fr', default_to: 'en' }),
+    );
 
     redoBtn().click();
     await flush();
     expect(source().value).toBe('Hello');
     expect([fromSel().value, toSel().value]).toEqual(['en', 'fr']);
-    expect(h.saveConfig).toHaveBeenLastCalledWith(expect.objectContaining({ default_from: 'en', default_to: 'fr' }));
+    expect(h.saveConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({ default_from: 'en', default_to: 'fr' }),
+    );
 
     // Neither translated, cancelled anything or taught the variant store.
     expect(h.translate.mock.calls.length).toBe(requests);

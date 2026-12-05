@@ -206,7 +206,12 @@ beforeEach(() => {
     engines: ['google', 'apple'],
     request_id: req.request_id,
   }));
-  h.config = { default_from: 'es', default_to: 'en', default_engine: 'apple', auto_clipboard: false };
+  h.config = {
+    default_from: 'es',
+    default_to: 'en',
+    default_engine: 'apple',
+    auto_clipboard: false,
+  };
   autoTranslateOn.set(false);
   backTranslateOn.set(false);
   target = document.createElement('div');
@@ -227,7 +232,13 @@ describe('the request-level Stop (#129, #170 section 7)', () => {
     await fill('Segundo texto');
     const id = lastReq().request_id;
     // System is part-way through a chunked translation.
-    h.fire('kai:translate:progress', { engine: 'apple', request_id: id, phase: 'chunk', done: 1, total: 3 });
+    h.fire('kai:translate:progress', {
+      engine: 'apple',
+      request_id: id,
+      phase: 'chunk',
+      done: 1,
+      total: 3,
+    });
     await flush();
     expect(stopBtn()).not.toBeNull();
     await click(stopBtn());
@@ -254,7 +265,7 @@ describe('the request-level Stop (#129, #170 section 7)', () => {
     expect(s.results.google?.result).toBe('G0');
   });
 
-  it('keeps what an engine reported before the Stop, and the request-wide state stays the new one', async () => {
+  it('keeps what an engine reported before the Stop', async () => {
     await start();
     await seed();
     await fill('Segundo texto');
@@ -268,10 +279,22 @@ describe('the request-level Stop (#129, #170 section 7)', () => {
     const s = session();
     expect(s.results.google?.result).toBe('G1');
     expect(s.results.apple?.result).toBe('A0');
-    expect(s.requested).toBe(true);
-    expect(s.requestedTo).toBe('en');
     await pick('google');
     expect(resultText()).toBe('G1');
+  });
+
+  it('the request-wide state stays the new one when an engine reported: nothing restores it beside a visible result', async () => {
+    // A fresh window (no seed): a snapshot restore here would persist requested false / requestedTo ''.
+    await start();
+    await fill('Primer texto');
+    await land('google', 'G1');
+    await click(stopBtn());
+    const s = session();
+    expect(s.results.google?.result).toBe('G1');
+    expect(s.requested).toBe(true);
+    expect(s.requestedTo).toBe('en');
+    expect(dot(GOOGLE)).toBe(`${GOOGLE} · ${en.translate.engineDone}`);
+    expect(dot(SYSTEM)).toBe(`${SYSTEM} · ${en.translate.engineCancelled}`);
   });
 
   it('with no engine reported, the request-wide state comes back too: a fresh window is idle again, not failed', async () => {
@@ -329,6 +352,16 @@ describe('the request-level Stop (#129, #170 section 7)', () => {
     await flush();
     expect(stopBtn()).toBeNull();
     expect(resultText()).toBe('A0');
+  });
+
+  it('a cancelled payload for an engine the window did not stop is recorded: it never lands and never reads as failed', async () => {
+    await start();
+    await seed();
+    await fill('Segundo texto');
+    await land('apple', 'parte uno', { cancelled: true });
+    expect(resultText()).toBe('A0');
+    expect(dot(SYSTEM)).toBe(`${SYSTEM} · ${en.translate.engineCancelled}`);
+    expect(target.textContent).not.toContain(en.translate.failed);
   });
 
   it('a stopped automatic translation ends its wait and is never written to the history', async () => {
@@ -464,6 +497,35 @@ describe('the cancel record lasts until the next request, Clear or history Use (
     await flush();
     expect(resultText()).toBe('Saved text');
     expect(dot(SYSTEM)).toBe(`${SYSTEM} · ${en.translate.engineDone}`);
+  });
+});
+
+describe('history Use while a request runs (#129, one abandon helper)', () => {
+  it('abandons it: the backend is told, the wait ends, and a late payload cannot overwrite the restored entry', async () => {
+    await start();
+    await seed();
+    await fill('Segundo texto');
+    const id = lastReq().request_id;
+    h.fire('kai:history:use', {
+      text: 'Texto guardado',
+      result: 'Saved text',
+      from_lang: 'es',
+      to_lang: 'en',
+      engine: 'apple',
+    });
+    await flush();
+    expect(h.cancel).toHaveBeenCalledWith(id, '');
+    expect(stopBtn()).toBeNull();
+    expect(resultText()).toBe('Saved text');
+    h.fire('kai:translate:result', {
+      engine: 'apple',
+      request_id: id,
+      result: 'late',
+      from: 'es',
+      to: 'en',
+    });
+    await flush();
+    expect(resultText()).toBe('Saved text');
   });
 });
 
