@@ -249,8 +249,9 @@ func TestRunGuideTimeoutAndKnobs(t *testing.T) {
 // probe (TestProbeQuality, epic #151, issues #152/#153): its run guide is docs/quality-limits.md.
 // It reuses most of the latency probe's knobs (never KAI_ENGINE_PROBE_REPEATS or
 // KAI_ENGINE_PROBE_SKIP_BOUNDARY: the quality probe never repeats a point and has no boundary
-// phase) and adds KAI_ENGINE_PROBE_DEEPL (#153's opt-in DeepL reference calls), which this test
-// checks is documented alongside the others.
+// phase) and adds KAI_ENGINE_PROBE_DEEPL (#153's opt-in DeepL reference calls) and
+// KAI_ENGINE_PROBE_STRATEGY (#10's fast-mode quality check), which this test checks are documented
+// alongside the others.
 func TestQualityProbeRunGuideTimeoutAndKnobs(t *testing.T) {
 	cfg, err := probeConfigFromEnv(func(string) string { return "" })
 	if err != nil {
@@ -283,9 +284,69 @@ func TestQualityProbeRunGuideTimeoutAndKnobs(t *testing.T) {
 	if found == 0 {
 		t.Errorf("%s: no TestProbeQuality command with a -timeout", path)
 	}
-	for _, knob := range []string{"KAI_ENGINE_PROBE_BUDGET_MIN", "KAI_ENGINE_PROBE_MAX_RUNES", "KAI_ENGINE_PROBE_STATUS", "KAI_ENGINE_PROBE_DEEPL"} {
+	for _, knob := range []string{"KAI_ENGINE_PROBE_BUDGET_MIN", "KAI_ENGINE_PROBE_MAX_RUNES", "KAI_ENGINE_PROBE_STATUS", "KAI_ENGINE_PROBE_DEEPL", "KAI_ENGINE_PROBE_STRATEGY"} {
 		if !strings.Contains(text, knob) {
 			t.Errorf("%s: the run guide does not document %s", path, knob)
+		}
+	}
+}
+
+// codeOnly returns text with every // comment cut off its line, so a source contract below matches
+// code and never a comment that only describes it.
+func codeOnly(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if j := strings.Index(line, "//"); j >= 0 {
+			lines[i] = line[:j]
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// #10's fast-mode quality check must never measure the standard path and record it as fast. Apple
+// has two silent ways to do that: the engine's missing-pack fallback re-runs a call in the standard
+// mode and says so only in the result's Notice (apple_speed.go translateWithSpeedMode), and an old
+// dylib without kai_translate_strategy drops the strategy with no Notice at all (translateEntryFor).
+// The fast mode is also a process-wide setting (engine.SetAppleFastTranslate), so a probe that
+// leaves it on changes every later test in the binary. The probe is tagged (enginelimits, darwin)
+// and makes real Apple calls, so the suite cannot run it; like the Swift half's source contracts
+// (pkg/swiftbridge/*_source_test.go), this pins in the probe's code (comments stripped) the three
+// guards the measurement depends on:
+//   - it turns the fast mode on through the engine and restores it off in a t.Cleanup;
+//   - it requires the strategy-taking bridge symbol, swiftbridge.KaiTranslateStrategy;
+//   - it reads the result's Notice, which is how a fallen-back call is told apart.
+func TestQualityProbeFastModeGuardsAgainstMeasuringTheStandardPath(t *testing.T) {
+	quality := codeOnly(readText(t, "quality_probe_test.go"))
+	probe := codeOnly(readText(t, "probe_test.go"))
+	if !strings.Contains(quality, "engine.SetAppleFastTranslate(") {
+		t.Errorf("quality_probe_test.go never calls engine.SetAppleFastTranslate: the strategy knob cannot turn the fast mode on")
+	}
+	cleanup := regexp.MustCompile(`t\.Cleanup\(func\(\)\s*\{[^}]*engine\.SetAppleFastTranslate\(false\)`)
+	if !cleanup.MatchString(quality) {
+		t.Errorf("quality_probe_test.go does not restore engine.SetAppleFastTranslate(false) in a t.Cleanup: the process-wide fast mode would leak into the other probe and cancel tests in the binary")
+	}
+	if !strings.Contains(quality+probe, "swiftbridge.KaiTranslateStrategy") {
+		t.Errorf("neither quality_probe_test.go nor probe_test.go checks swiftbridge.KaiTranslateStrategy: an old dylib drops the strategy silently, so a fast session would measure the standard path")
+	}
+	if !strings.Contains(quality, ".Notice") {
+		t.Errorf("quality_probe_test.go never reads a result's Notice: a call that fell back to the standard mode would be recorded as a fast point")
+	}
+}
+
+// #10's measured fast-against-standard results are a section of docs/quality-limits.md, and #156's
+// decision (the batch API is not adopted) is a section of docs/engine-limits.md: each is a heading
+// that names its issue, the way the existing sections name #119, #152 and #153.
+func TestFastModeResultsAndBatchDecisionAreRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		doc, issue string
+	}{
+		{"quality-limits.md", "10"},
+		{"engine-limits.md", "156"},
+	} {
+		path := filepath.Join(repoRoot(t), "docs", tc.doc)
+		heading := regexp.MustCompile(`(?m)^#{2,4} .*#` + tc.issue + `\b`)
+		if !heading.MatchString(readText(t, path)) {
+			t.Errorf("%s has no section heading naming #%s", path, tc.issue)
 		}
 	}
 }
