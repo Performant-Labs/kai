@@ -45,9 +45,9 @@ func TestReportHistorySkippedWritesTheWindowsDecisionAsAHistoryLine(t *testing.T
 // snake_case word (sanitizeSkipReason) and the request id is checked as an id; anything else is
 // logged as invalid.
 func TestReportHistorySkippedNeverLogsText(t *testing.T) {
-	const secret = "Mi contrasena es LibelulaAzul"
+	const userText = "Mi contrasena es LibelulaAzul"
 	buf := captureSkipLog(t)
-	(&TranslateWrapper{}).ReportHistorySkipped(secret, secret)
+	(&TranslateWrapper{}).ReportHistorySkipped(userText, userText)
 	out := buf.String()
 	if !strings.Contains(out, "history=skipped") || !strings.Contains(out, "reason=invalid") {
 		t.Fatalf("want a history=skipped line with reason=invalid, got:\n%s", out)
