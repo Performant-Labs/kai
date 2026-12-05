@@ -7,6 +7,8 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 ## [Unreleased]
 
+<!-- changelog-skip: #242 #221 #247 (Wails server mode compiles for headless UI walkthroughs, test hygiene and removed orphaned CI files: no change to the app) -->
+
 ## [0.7.0] - 2026-12-05
 
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->

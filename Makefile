@@ -1,4 +1,4 @@
-.PHONY: help icons build-assets dev dev-app darwin-build darwin-package darwin-dmg linux-build linux-package tidy bindings sqlc swift-build lint-go lint-fe fmt-fe format-swift check-cross test-go test-frontend
+.PHONY: help icons build-assets dev dev-app darwin-build darwin-package darwin-dmg linux-build linux-package tidy bindings sqlc swift-build lint-go lint-fe fmt-fe format-swift check-cross check-server test-go test-frontend
 
 # ==================== 构建配置 ====================
 
@@ -188,7 +188,10 @@ check-cross: ## 交叉编译验证（darwin/arm64 开 CGO；过滤 ld:warning）
 # 	GOOS=darwin GOARCH=amd64 go build ./... 2>&1 | grep -v 'ld: warning' || true
 	@echo "==> 交叉编译验证完成"
 
-check: lint-go lint-go-fix lint-frontend test-go test-frontend fuzz-go vuln-go ## 检查和测试（全部）
+check-server: ## Wails server mode compiles (-tags server, for the headless UI walkthrough, #242; needs frontend/dist)
+	go build -tags server -o /dev/null .
+
+check: lint-go lint-go-fix lint-frontend check-server test-go test-frontend fuzz-go vuln-go ## 检查和测试（全部）
 
 lint-go: ## Go 代码检查（有 issue 即停止）
 	golangci-lint run ./...

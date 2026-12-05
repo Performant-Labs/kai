@@ -142,6 +142,8 @@ throwaway database name derived deterministically from the issue number. Prune o
 The `design` and `ui-walkthrough` phases apply only when the story has a UI surface
 (`uiSurface: true`). When there is no UI surface they are **skipped and declared** — never silently
 omitted.
+The `ui-walkthrough` phase serves the real pages from a Wails server-mode build to headless Chromium;
+[`docs/ui-walkthrough.md`](docs/ui-walkthrough.md) says how to build and run it and what it cannot exercise.
 
 ## Verification
 
