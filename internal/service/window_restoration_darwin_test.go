@@ -31,19 +31,28 @@ import (
 // exact repo test command from CLAUDE.md, and would fail if SetWindowNotRestorable's body were
 // gutted, sent the wrong selector, or sent the wrong boolean.
 
+// restorableProbeClass is the probe's class name. The Objective-C runtime keeps a class for the
+// life of the process and refuses to register a name twice, so a second run of these tests in the
+// same process (go test -count=2, issue #221) reuses the class the first run registered.
+const restorableProbeClass = "KaiWindowRestorationProbe163"
+
 func newRestorableProbe(t *testing.T) objc.ID {
 	t.Helper()
-	class, err := objc.RegisterClass(
-		"KaiWindowRestorationProbe163",
-		objc.GetClass("NSObject"),
-		nil,
-		[]objc.FieldDef{
-			{Name: "restorable", Type: reflect.TypeFor[bool](), Attribute: objc.ReadWrite},
-		},
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("objc.RegisterClass: %v", err)
+	class := objc.GetClass(restorableProbeClass)
+	if class == 0 {
+		var err error
+		class, err = objc.RegisterClass(
+			restorableProbeClass,
+			objc.GetClass("NSObject"),
+			nil,
+			[]objc.FieldDef{
+				{Name: "restorable", Type: reflect.TypeFor[bool](), Attribute: objc.ReadWrite},
+			},
+			nil,
+		)
+		if err != nil {
+			t.Fatalf("objc.RegisterClass: %v", err)
+		}
 	}
 	obj := objc.ID(class).Send(objc.RegisterName("new"))
 	// Start true, the same as a real NSWindow's default restorable value, so a no-op

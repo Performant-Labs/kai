@@ -12,6 +12,7 @@ import (
 	"cnb.cool/dtapp/kai/internal/events"
 	"cnb.cool/dtapp/kai/internal/execkey"
 	"cnb.cool/dtapp/kai/internal/settings"
+	"cnb.cool/dtapp/kai/internal/testsupport"
 )
 
 // Issue #175 item 5: TriggerInput's copy-key branch used to emit nothing when the simulated
@@ -326,6 +327,7 @@ func TestRegister_SyncsTheDoubleCopyListenerEvenBeforeTheAppExists(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, st)
 	st.Get().DoubleCopyTranslate = true
 	dc := &fakeDC{}
 	h := &Manager{log: slog.Default(), settingsSvc: st, doubleCopy: dc}
