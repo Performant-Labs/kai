@@ -205,6 +205,9 @@ func (qs *qualitySession) measure(s script, pt qualityPoint) {
 		return
 	}
 	qs.lastKind = kindPass
+	// Recorded before the Notice check on purpose: msPerRune only projects the time budget, and a
+	// call that fell back took this long, as the pair's next call likely will. The point itself is
+	// never scored (fellBack).
 	qs.msPerRune[pt.pair] = append(qs.msPerRune[pt.pair], float64(fwdLatency.Milliseconds())/float64(pt.runes))
 	if fwd.Notice != "" {
 		qs.fellBack(pt, "forward", fwd.Notice, fwdLatency, load1)
