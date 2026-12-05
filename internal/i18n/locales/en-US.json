@@ -41,6 +41,7 @@
   "err.apple_translate_empty": "[dynamic-bridge] System translation returned empty",
   "err.apple_translate_engine": "[dynamic-bridge] System translation failed: engine returned an error",
   "err.apple_translate_parse": "[dynamic-bridge] System translation failed: result parse error",
+  "err.apple_unsupported_pair": "system translation failed: this language pair is not supported, or its language pack is not installed",
   "err.apple_unsupported_platform": "[dynamic-bridge] System translation is only supported on macOS",
   "err.baidu_api_error": "Baidu Translate: API error %s: %s",
   "err.baidu_decode": "Baidu Translate: failed to decode response",

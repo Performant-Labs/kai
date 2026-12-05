@@ -11,11 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"cnb.cool/dtapp/kai/internal/i18n"
 )
 
 // The Apple probe's planning, statistics and bookkeeping (issue #119). These are pure helpers: no
 // Apple call, no engine or swiftbridge import, no build tag, so plan_test.go tests them in the
-// authoritative suite. The probe that uses them (TestProbeApple in probe_test.go) stays behind the
+// authoritative suite (internal/i18n, for the engine's buffer error text, is the one project
+// import). The probe that uses them (TestProbeApple in probe_test.go) stays behind the
 // enginelimits build tag and KAI_ENGINE_PROBE=1, and so do the settings below: probeConfigFromEnv is
 // called only after that gate.
 
@@ -358,17 +361,34 @@ func combineSessions(a, b int) (int, bool) {
 // --- The output buffer -------------------------------------------------------------------------
 
 // appleOutBufPayloadMax is the most the Apple engine can receive: Translate in apple_darwin.go
-// allocates a 64 KiB output buffer (#106 owns it) and the bridge writes a NUL-terminated payload
-// into it, so one byte less. This mirrors that inline figure, which an untagged file cannot import;
+// allocates a 64 KiB output buffer (#106 owns it, public #201, which kept its size and made the
+// bridge report an overflow) and the bridge writes a NUL-terminated payload into it, so one byte
+// less. This mirrors that inline figure, which an untagged file cannot import;
 // guard_test.go pins the mirror to the line in apple_darwin.go.
 const appleOutBufPayloadMax = 1<<16 - 1
 
-// jsonTruncated is encoding/json's message for input that ends early: the error the engine returns
-// (wrapped with %w) for a payload the output buffer cut off.
+// jsonTruncated is encoding/json's message for input that ends early: the error the engine
+// returned (wrapped with %w) for a payload the output buffer cut off, before the bridge reported
+// an overflow (#201). A bridge built before that change still answers this way.
 const jsonTruncated = "unexpected end of JSON input"
 
-// bufferBound reports whether a failed run is evidence that the output buffer binds: its error is
-// the JSON decode of a truncated payload, and the output it would have produced exceeds
+// overflowEvidence reports whether err says the payload did not fit the output buffer: the
+// engine's buffer error, err.apple_translate_buffer in the current interface language (what a
+// bridge that reports an overflow as -1 produces, #201), or the JSON truncation of an older
+// bridge that cut the payload instead.
+func overflowEvidence(err error) bool {
+	if err == nil {
+		return false
+	}
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) && syntax.Error() == jsonTruncated {
+		return true
+	}
+	return strings.Contains(err.Error(), i18n.T("err.apple_translate_buffer"))
+}
+
+// bufferBound reports whether a failed run is evidence that the output buffer binds: its error says
+// the payload did not fit (overflowEvidence), and the output it would have produced exceeds
 // appleOutBufPayloadMax. outBytes is a measured output size when there is one (the same input run
 // with a larger buffer, as in #111; the probe has none for a failed run and passes 0), and
 // projectedBytes the projection from the pair's passing runs (projectOutBytes); the larger counts.
@@ -377,8 +397,7 @@ const jsonTruncated = "unexpected end of JSON input"
 // payload adds the {"result":…,"from":…} wrapper and its escapes (each paragraph break is written
 // \n\n), about 1-2% more, so a projection a little under the maximum can still have overflowed.
 func bufferBound(outBytes, projectedBytes int, err error) bool {
-	var syntax *json.SyntaxError
-	if !errors.As(err, &syntax) || syntax.Error() != jsonTruncated {
+	if !overflowEvidence(err) {
 		return false
 	}
 	return max(outBytes, projectedBytes) > appleOutBufPayloadMax

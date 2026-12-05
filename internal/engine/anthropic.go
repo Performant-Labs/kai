@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -86,9 +88,20 @@ func (e *anthropicTranslator) Prompt(ctx context.Context, system, userContent st
 	// here without replacing it with a fixed number of our own.
 	msg, err := e.client.Messages.New(ctx, params)
 	if err != nil {
-		// The SDK's error is kept in the chain (its transport cause, and later its typed API
-		// error) while the message stays what it was.
+		// An API answer becomes the typed engine error (issue #147): its status and error type,
+		// never the SDK's text, which carries the request URL and the raw body.
+		if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
+			he := anthropicHTTPError(apiErr)
+			return "", withText(fmt.Sprintf(i18n.T("err.anthropic_api_error"), he.Error()), he)
+		}
+		// Anything else (a transport failure) keeps the SDK's error in the chain, so a net.Error
+		// still classifies as network, while the message stays what it was.
 		return "", withText(fmt.Sprintf(i18n.T("err.anthropic_api_error"), err.Error()), err)
+	}
+	// stop_reason "max_tokens": the answer stopped at MaxTokens, so it is a cut-off translation,
+	// reported as text too long rather than as a success (issue #147).
+	if msg.StopReason == anthropic.StopReasonMaxTokens {
+		return "", truncatedOutputError(i18n.T("err.anthropic_api_error"), "stop_reason", string(msg.StopReason))
 	}
 
 	var sb strings.Builder
@@ -99,6 +112,40 @@ func (e *anthropicTranslator) Prompt(ctx context.Context, system, userContent st
 		}
 	}
 	return sb.String(), nil
+}
+
+// anthropicErrorKinds maps Anthropic's error types to the #96 categories,
+// https://docs.anthropic.com/en/api/errors. Each type has its own documented status (401, 403,
+// 402, 429, 529, 413), which the status map reads the same way; the type is the more specific
+// signal, so it decides when the body carried one. Any other type (invalid_request_error,
+// not_found_error, api_error, ...) is left to the status map. The 400 invalid_request_error whose
+// message says the credit balance is too low is not mapped: that shape is to be verified.
+var anthropicErrorKinds = map[string]string{
+	"authentication_error": model.ErrorKindAuth,
+	"permission_error":     model.ErrorKindAuth,
+	"billing_error":        model.ErrorKindQuota,
+	"rate_limit_error":     model.ErrorKindRateLimit,
+	"overloaded_error":     model.ErrorKindUnavailable,
+	"request_too_large":    model.ErrorKindTooLong,
+}
+
+// anthropicHTTPError turns the SDK's API error into the typed engine error: the status, the error
+// type as Code, the provider's message (read from the {"type":"error","error":{"type":...,
+// "message":...}} envelope, never the raw body) and the type's category as Kind.
+func anthropicHTTPError(apiErr *anthropic.Error) *HTTPError {
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(apiErr.RawJSON()), &envelope) // a body that is not JSON leaves the message empty
+	typ := string(apiErr.Type())
+	return &HTTPError{
+		Status:  apiErr.StatusCode,
+		Code:    typ,
+		Message: envelope.Error.Message,
+		Kind:    anthropicErrorKinds[typ],
+	}
 }
 
 func (e *anthropicTranslator) Translate(ctx context.Context, req model.TranslateRequest) (*model.TranslateResult, error) {
