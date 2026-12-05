@@ -76,17 +76,21 @@ func TestWarmTranslatePair_NeverReturnsLiteralAuto(t *testing.T) {
 // WarmTranslate itself must never panic, with or without a loaded dylib — main.go calls it
 // unconditionally in a goroutine at launch, on every platform/build.
 //
-// The bridge's warm-up entry points are replaced for the test (issue #221): once another test in
-// the package has loaded the dylib (a second run in one process, go test -count=2), the real
-// warm-up of es-MX -> en is an Apple Translation call that never answers outside an app bundle.
+// With the dylib loaded, the bridge's warm-up entry points are replaced for the test (issue
+// #221): once another test in the package has loaded the dylib (a second run in one process,
+// go test -count=2), the real warm-up of es-MX -> en is an Apple Translation call that never
+// answers outside an app bundle. Without the dylib they are left exactly as they are, so the
+// no-dylib path (WarmTranslate's early return) runs unchanged.
 func TestWarmTranslate_NeverPanics(t *testing.T) {
-	prevPlain, prevStrategy := swiftbridge.KaiWarmTranslate, swiftbridge.KaiWarmTranslateStrategy
-	t.Cleanup(func() {
-		swiftbridge.KaiWarmTranslate, swiftbridge.KaiWarmTranslateStrategy = prevPlain, prevStrategy
-	})
 	calls := 0
-	swiftbridge.KaiWarmTranslate = func(string, string) int32 { calls++; return 0 }
-	swiftbridge.KaiWarmTranslateStrategy = func(string, string, int32) int32 { calls++; return 0 }
+	if swiftbridge.Available() {
+		prevPlain, prevStrategy := swiftbridge.KaiWarmTranslate, swiftbridge.KaiWarmTranslateStrategy
+		t.Cleanup(func() {
+			swiftbridge.KaiWarmTranslate, swiftbridge.KaiWarmTranslateStrategy = prevPlain, prevStrategy
+		})
+		swiftbridge.KaiWarmTranslate = func(string, string) int32 { calls++; return 0 }
+		swiftbridge.KaiWarmTranslateStrategy = func(string, string, int32) int32 { calls++; return 0 }
+	}
 
 	defer func() {
 		if r := recover(); r != nil {
