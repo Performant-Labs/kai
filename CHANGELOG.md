@@ -8,13 +8,23 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 ## [Unreleased]
 
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->
+<!-- changelog-skip: release, CI and pipeline tooling, no change to the app: #125 #134 #161 #162 #173 #175 #180 #183 #189 #197 #205 #222 #223 #235 -->
+<!-- changelog-skip: internal shutdown cleanup (the Settings file watcher is now closed when Kai quits, which also stops the updater test flaking) plus a component test harness, no user-visible change: #217 -->
+
+### Added
+- Translate window: Stop (the Cancel button, the new Esc key, or an engine's own Cancel) now cancels the engine call itself, keeps the previous result and says "cancelled" instead of showing an error; a stopped automatic translation saves no History row. Cmd+A selects all of the field it is pressed in. A new button beside Copy-back puts the back-translation into the From field as its own undo step. Both text fields select all their text when you click or tab into them, like an address bar, but keep your selection when the window comes back to the front. Each pane shows a characters and words count, correct for Chinese, Japanese, emoji and accented text. Undo after swapping languages restores both the text and the language pair (#231, #133, #163, #170).
+- History: double-click a row, in the History window or in Settings > History, to use it, the same as Enter or the Use button (#227, #131).
+- The log now records each translation request with an id, its trigger, one result line per engine, and whether it was saved to History (with the row id) or why not. It never records the text, only its length. `scripts/history-gaps.sh` lists requests that have no History row (#227, #128).
 
 ### Changed
 - Kai now requires macOS 27 or later. The app, its Go code and the Swift bridge are all built for macOS 27.0 as a fixed minimum; the bridge no longer takes its minimum from whichever SDK happens to be installed (#160). A Mac still on macOS 26 cannot open this build, and the in-app updater does not check the macOS version first: on macOS 26, do not update Kai; stay on 0.6.x or upgrade macOS. `make build-assets` now sets the minimum in both Info.plists after Wails regenerates them, because Wails' templates hardcode 12.0.0.
 
 ### Bug Fixes
 - A failed translation now says why for every engine: OpenAI, Anthropic, Gemini, DeepL, Tencent, Youdao, Baidu and Apple each map their provider's error codes to a clear reason (bad or missing key, out of credits or quota, rate limited, provider down, text too long, language pair not available) instead of a generic engine error. An AI answer that the provider cut off at its output limit is now reported as "text too long" instead of being shown as a complete translation, and Apple's "language pair not available" message no longer depends on the macOS language (#146-#151, #164, #201).
-- Baidu translations of text with line breaks now keep every line. Kai used only the first entry of Baidu's response, so a multi-line text came back as its first line; the entries are now joined in order with newlines, and blank lines survive.
+- Baidu translations of text with line breaks now keep every line. Kai used only the first entry of Baidu's response, so a multi-line text came back as its first line; the entries are now joined in order with newlines, and blank lines survive (#158).
+- Alt-A no longer translates old clipboard text when the copy of your selection does not arrive. Kai now checks that the clipboard actually changed after it sent the copy key; if it did not, it says the copy failed instead of translating what was there before (#229, #215).
+- The "Translate again in this context" button now looks like a button; it read as faded text (#184, #127).
+- `scripts/install-release.sh` keeps the Accessibility grant when the new build is signed with the same certificate, instead of resetting it on every update (#192, #126).
 
 ### Known Issues
 - Faster System translation (Settings > Translation Engines) is off by default, and its label says it is lower quality. It needs the traditional translation language packs for the pair (System Settings > General > Language & Region > Translation Languages); without them Kai says so and uses the standard mode for that translation. A check on real text found no dropped, reordered or repeated text for English to Spanish and Spanish to English at any length up to 18,200 characters, and it was about 11 times faster on long text. A Chinese or Japanese pair has not been checked yet ([#10](https://github.com/Performant-Labs/kai/issues/10)).
