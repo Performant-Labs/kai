@@ -1,8 +1,23 @@
-# Handoff-F: Phase 6 - Run F: Apple engine (#10 quality check, #156 decision)
+# Handoff-F: Phase 6 - Run F: Apple engine (#10 quality check, #156 decision), round 2 (S rework)
 
 **Date:** 2026-12-04
 **Branch:** issue-0216-run-f-apple-engine (base a60eda0, T's RED)
 **Issue:** #216 (stories #10, #156; epic #198)
+
+## Round 2: S rework (docs only)
+
+S's REWORK had two items, both in `docs/quality-limits.md`, section "Fast mode against standard (#10)". No production, probe or test file changed in this round, no table value changed, and the probe was not re-run.
+
+1. **The load claim and "reproduce #152's scores exactly".** The paragraph after the host line now says only what was measured: the load figures bear on latency, and whether load also moves the scores was not measured. Of the four pairs #152 measured, two standard 400-rune points reproduce exactly (`en>es` 0.8700, `zh-Hans>en` 0.7000) and two differ slightly (`en>zh-Hans`, `ja>en`). The paragraph under the round-trip table now states that the cause of the two differences is open (macOS 27.0 against 27.2.1, load, or run-to-run variation). It also says #152's `en>es` row is the counterpart because the one `en>es` standard point this run measured (400 runes) matched it, and that the larger `en>es` sizes were not re-measured on this build.
+2. **"How to read this", first bullet.** It is now headed "No size trend from 1,600 runes up". It keeps "flat from 1,600 runes up" for the fast mode in both pairs and limits "matches the standard mode" to `en>es`. It states the fast `es>en` drop (0.9586 at 400 to 0.8684 at 1,600), and says that whether the standard mode shows the same drop (that is, whether the drop comes from the text rather than from the fast mode or from size) is open until the standard `es>en` row is filled. "A long text in the fast mode is no worse than a short one" is removed.
+
+Same claim, fixed too: "What is left for #10", item 1, said fast output "is expected to repeat, as the standard mode's did". It now says repeatability across sessions is untested, and that the standard mode repeated two of four 400-rune scores exactly in this run. A sweep of `docs/quality-limits.md`, `docs/engine-limits.md` and `CHANGELOG.md` for "reproduce", "exactly", "no worse than" and the load claim found no other instance.
+
+S's advisories were not routed to F and are left as recorded in handoff-S.md. The note on "47 languages" is about evidence in handoff-F.md, not about the docs. The `measure()` latency-before-Notice order affects only the budget projection. Test trims are T's.
+
+Tier 1 for this round, under the build env and process guard: `bash scripts/test-unit.sh` exit 0 (Go packages ok, frontend 82 files and 891 tests passed, release scripts PASS). `go test ./internal/engine/enginelimits/ -run TestFastModeResultsAndBatchDecisionAreRecorded -v` PASS.
+
+Round 2 files changed: `docs/quality-limits.md` only (plus this handoff and the `decisions.md` entry).
 
 ## What was done
 - `internal/engine/enginelimits/plan.go`: the `KAI_ENGINE_PROBE_STRATEGY` knob (`qualityStrategyEnv`; `standard` by default, `fast`, any other value an error, on the `KAI_ENGINE_PROBE_DEEPL` pattern). Adds `strategyStandard` / `strategyFast`, `probeConfig.strategy`, `pairESEN` placed right after `pairENES` in `qualityPairs`, `qualityPoint.strategy` (set on every point; `buildQualityPlan` keeps its signature, and the zero value means standard), and `qualityPhase` (the progress-file phase: `quality`, or `quality_fast`).

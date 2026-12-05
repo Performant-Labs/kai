@@ -266,9 +266,10 @@ nothing for them in the fast mode.
 
 All sessions ran on one Mac and one bridge build: Apple M1 Max, macOS 27.2.1 (26B131), 10 cores,
 32 GB, Go go1.27.4, bridge sha256 `c341266e01ed82b86e382cb8218fc2e1d801562400db0f689ce41ade862afd50`.
-Other work was running on the Mac. The load figures below matter for latency only: Apple's output
-for a given text does not depend on the load. The standard 400-rune points below reproduce #152's
-scores exactly.
+Other work was running on the Mac, so the load figures below bear on the latency figures. Whether
+load also moves the scores was not measured. Of the five standard 400-rune smoke points, the four
+pairs #152 measured compare as follows: two reproduce #152's scores exactly (`en>es` and
+`zh-Hans>en`) and two differ slightly (`en>zh-Hans` and `ja>en`; see below the round-trip table).
 
 | Session | Started (MST) | What it ran | Load at start | Elapsed | Result |
 |---|---|---|---|---|---|
@@ -296,15 +297,21 @@ reordered or repeated text, at any size up to 18,200 runes.
 
 The `en>es` standard row is #152's session (macOS 27.0). This run's standard smoke point gave
 0.8700 at 400 runes, the same score. `zh-Hans>en` also matched exactly (0.7000). `en>zh-Hans` and
-`ja>en` moved slightly (0.7568 against 0.7698, and 0.5556 against 0.5637). So the standard mode
-gives the same `en>es` output on this macOS build, and #152's row is a fair counterpart.
+`ja>en` moved slightly (0.7568 against 0.7698, and 0.5556 against 0.5637). The cause of those two
+differences is not established: it could be the macOS build (27.0 against 27.2.1), the load, or
+run-to-run variation. #152's `en>es` row is used as the counterpart because the one `en>es` point
+this run measured in the standard mode (400 runes) matched it exactly; the larger `en>es` sizes were
+not re-measured on this build.
 
 How to read this:
 
-- **No size trend.** Like the standard mode, the fast mode is flat from 1,600 runes up, in both
-  pairs. A long text in the fast mode is no worse than a short one. `es>en`'s higher score at 400
-  runes is a property of the text, not of the mode: the standard mode scores the same 400-rune text
-  0.9561.
+- **No size trend from 1,600 runes up.** The fast mode is flat from 1,600 runes up, in both pairs.
+  In `en>es` that matches the standard mode, which is also flat from 1,600 runes up (#152's row).
+  In `es>en` the fast score falls from 0.9586 at 400 runes to 0.8684 at 1,600. The standard mode
+  scores the same 400-rune text 0.9561, close to the fast mode, but its `es>en` row stops at 400
+  runes. Whether the standard mode shows the same 400-to-1,600 drop, which would make it a property
+  of the text rather than of the fast mode or of size, is open until the standard `es>en` row is
+  filled.
 - **A higher round-trip score does not mean better.** The fast mode scores about 0.03 above the
   standard mode in `en>es` at every size. A round trip rewards literal translations, because a
   literal translation comes back close to its source; it does not measure fluency. This check can
@@ -336,7 +343,8 @@ One more pair of sessions, on a quiet Mac, after installing the `.lowLatency` pa
 (Simplified), and for Japanese if `ja>en` should be covered too:
 
 1. a fast session (`KAI_ENGINE_PROBE_STRATEGY=fast`), which also re-measures `en>es` and `es>en`
-   (fast output for the same text is expected to repeat, as the standard mode's did);
+   (whether fast output for the same text repeats across sessions is untested: the standard mode
+   repeated two of four 400-rune scores exactly in this run);
 2. a full standard session (`KAI_ENGINE_PROBE_BUDGET_MIN=170`, `-timeout 195m`; about 2 h 20 min
    with five pairs, from #152's 2 h 04 min for four), which fills the `es>en` standard row above
    400 runes and gives today's CJK baseline.
