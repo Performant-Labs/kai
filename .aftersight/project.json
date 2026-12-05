@@ -33,7 +33,7 @@
       "frontend/**"
     ]
   },
-  "mergeMode": "auto",
+  "mergeMode": "manual",
   "toolchain": "kai",
   "testSuites": {
     "unit": {
