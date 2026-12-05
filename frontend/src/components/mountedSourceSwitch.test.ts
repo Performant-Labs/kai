@@ -130,7 +130,7 @@ describe('TranslateWindow, mounted', () => {
   it('a mismatching fill switches the source, swaps the target, translates once, shows the cue, and a swap then swaps for real (issue #39)', async () => {
     h.plan.mockResolvedValue({ switched: true, from: 'es-MX', to: 'en' });
 
-    h.fire('kai:input:fill', SPANISH);
+    h.fire('kai:input:fill', { text: SPANISH, source: 'copy_key' });
     await settle();
 
     expect(h.plan).toHaveBeenCalledTimes(1);
@@ -174,7 +174,7 @@ describe('TranslateWindow, mounted', () => {
 
   it('a fill the planner does not switch changes nothing and translates with the pinned pair', async () => {
     h.plan.mockResolvedValue({ switched: false, from: '', to: '' });
-    h.fire('kai:input:fill', SPANISH);
+    h.fire('kai:input:fill', { text: SPANISH, source: 'copy_key' });
     await settle();
     expect(select('From').value).toBe('en');
     expect(select('To').value).toBe('fr');
@@ -184,7 +184,7 @@ describe('TranslateWindow, mounted', () => {
 
   it('reports why the window did not switch to the main log (issue #16)', async () => {
     h.plan.mockResolvedValue({ switched: false, from: '', to: '', reason: 'below_confidence' });
-    h.fire('kai:input:fill', SPANISH);
+    h.fire('kai:input:fill', { text: SPANISH, source: 'copy_key' });
     await settle();
     expect(h.reportSkip).toHaveBeenCalledWith('below_confidence');
   });
@@ -195,7 +195,7 @@ describe('TranslateWindow, mounted', () => {
     await settle();
     h.learn.mockReset();
     h.plan.mockResolvedValue({ switched: true, from: 'es-MX', to: 'en' });
-    h.fire('kai:input:fill', SPANISH);
+    h.fire('kai:input:fill', { text: SPANISH, source: 'copy_key' });
     await settle();
     expect(h.plan).not.toHaveBeenCalled();
     expect(select('From').value).toBe('auto');
@@ -256,8 +256,9 @@ describe('TranslateWindow, mounted', () => {
 describe('TranslateWindow, mounted: double Cmd+C (issue #199)', () => {
   it('a double-copy text arrives through the same EventInputFill path and switches the source', async () => {
     h.plan.mockResolvedValue({ switched: true, from: 'es-MX', to: 'en' });
-    // The backend emits exactly this event for a double Cmd+C (as for the auto-clipboard fill).
-    h.fire('kai:input:fill', SPANISH);
+    // The backend emits exactly this event for a double Cmd+C (as for the auto-clipboard fill),
+    // naming where the text came from (issue #128).
+    h.fire('kai:input:fill', { text: SPANISH, source: 'double_copy' });
     await settle();
     expect(h.plan).toHaveBeenCalledTimes(1);
     expect(select('From').value).toBe('es-MX');

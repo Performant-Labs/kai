@@ -20,6 +20,17 @@ export interface HistoryUsePayload {
 }
 
 /**
+ * InputFillPayload carries the EventInputFill event (issue #128): the text to put in the translate
+ * window's input box, and where it came from (model.TriggerCopyKey, TriggerAutoClipboard or
+ * TriggerDoubleCopy). The window sends Source on as the trigger of the translation the fill starts,
+ * so kai.log can say what started it.
+ */
+export interface InputFillPayload {
+    "text": string;
+    "source": model$0.Trigger;
+}
+
+/**
  * LocaleChangedPayload carries the UI language change event.
  * Note: this is the UI display language — an entirely separate system from the translation
  * languages (model.Language: auto/zh/en/...); never mix them.

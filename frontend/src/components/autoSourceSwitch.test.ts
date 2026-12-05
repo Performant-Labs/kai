@@ -76,7 +76,7 @@ describe('the window is wired to the one flow', () => {
   });
 
   it('the Translate button and Cmd+Enter translate with the switch', () => {
-    expect(win).toMatch(/onclick=\{translateWithSwitch\}/);
+    expect(win).toMatch(/onclick=\{\(\)\s*=>\s*translateWithSwitch\(Trigger\.TriggerButton\)\}/);
     expect(fnBody('handleTranslateShortcut')).toContain('translateWithSwitch(');
     expect(fnBody('handleTranslateShortcut')).not.toMatch(/\bdoTranslate\(/);
   });

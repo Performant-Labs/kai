@@ -83,6 +83,9 @@ type Service struct {
 	autoID   string
 	autoSeq  uint64 // the sequence number of the newest request that stashed or dropped (see activeRequest.seq)
 	autoRows []*model.TranslateResult
+	// autoLast is the newest automatic request opened (issue #128), stashed or not: a commit of it
+	// that finds nothing held is not a replaced request (its engines failed or were cancelled).
+	autoLast string
 }
 
 // emitter is the one outlet for app events (issue #109, D8). *application.EventManager satisfies
@@ -218,6 +221,8 @@ func (s *Service) SetLangPrefs(p *langpref.Store) {
 // It has no request id and no cancel handle (issue #109): the engine runs until it answers, and a
 // chunked translation (#84) reports no progress, having no request to report it for. Text over the
 // input cap is rejected with an *InputTooLongError before any engine call.
+// For kai.log (issue #128) it still is a request: it gets a backend id, which its request, result
+// and history lines share. It never holds its history for a commit (Auto is the window's, #57).
 func (s *Service) Translate(req model.TranslateRequest) (*model.TranslateResult, error) {
 	if err := checkInputLength(req.Text); err != nil {
 		return nil, err
@@ -227,11 +232,15 @@ func (s *Service) Translate(req model.TranslateRequest) (*model.TranslateResult,
 	if !ok {
 		return nil, fmt.Errorf("%s: %s", i18n.T("err.translate_engine_not_registered"), engineName)
 	}
+	req.Auto = false
+	id := newRequestID()
+	logRequest(id, req, []string{engineName})
 	res, err := s.translateWithEngine(context.Background(), reg, engineName, req, nil)
 	if err != nil {
+		s.recordOutcome(id, 0, false, engineName, engineOutcome{kind: outcomeFailed, err: err})
 		return nil, err
 	}
-	s.saveHistory(res)
+	s.recordOutcome(id, 0, false, engineName, engineOutcome{kind: outcomeSuccess, res: res})
 	return res, nil
 }
 
@@ -537,8 +546,11 @@ func (s *Service) TranslateMulti(req model.TranslateRequest) (*model.TranslateMu
 	// history: the text it was made for is not the text the user wants kept (issue #57).
 	if !req.Auto {
 		s.dropAutoHistory(ar.seq)
+	} else {
+		s.noteAutoRequest(ar.id)
 	}
 	runs := s.requests.start(ar, engines)
+	logRequest(ar.id, req, engines)
 	for i, t := range tasks {
 		// Each engine gets its own goroutine, never blocking the others; completion is pushed
 		// to the frontend via an app-level event.
@@ -561,15 +573,15 @@ func (s *Service) TranslateMulti(req model.TranslateRequest) (*model.TranslateMu
 func (s *Service) translateMultiEngine(ar *activeRequest, run *engineRun, reg engine.Translator, req model.TranslateRequest) {
 	defer s.requests.finish(ar, run)
 	out := s.runEngine(ar, run, reg, req)
+	// The result and history lines, and the history row or the automatic request's hold.
+	s.recordOutcome(ar.id, ar.seq, req.Auto, run.name, out)
 	var payload model.TranslateResult
 	switch out.kind {
 	case outcomeSuperseded:
-		logEngineEnded(run.name, ar, errSuperseded)
 		return
 	case outcomeCancelled:
 		// A cancel is decided before anything failure-shaped runs: no ClassifyEngineError, no
 		// analytics.Error, no error log, and no history row.
-		logEngineEnded(run.name, ar, errUserCancelled)
 		// From is left empty, as for a failure: the payload does not claim a detected source
 		// language. Result is what a chunked translation (#84) had finished, empty otherwise.
 		payload = model.TranslateResult{Engine: run.name, To: req.To, Text: req.Text, Result: out.prefix, Cancelled: true}
@@ -584,11 +596,6 @@ func (s *Service) translateMultiEngine(ar *activeRequest, run *engineRun, reg en
 		payload = failurePayload(run.name, req, out.err)
 		payload.Error = partReached(payload.Error, out)
 	default:
-		if req.Auto {
-			s.stashAutoHistory(ar.id, ar.seq, out.res)
-		} else {
-			s.saveHistory(out.res)
-		}
 		payload = *out.res
 	}
 	payload.RequestID = ar.id
@@ -694,17 +701,6 @@ func (s *Service) reportOnce(ar *activeRequest, run *engineRun, emit func()) {
 		return
 	}
 	ar.emitIfLive(emit)
-}
-
-// logEngineEnded records an engine that ended without a result because of its cause: the user's
-// Cancel at Info, a newer request replacing it at Debug (routine). Neither is a failure.
-func logEngineEnded(engineName string, ar *activeRequest, cause error) {
-	level := slog.LevelInfo
-	if errors.Is(cause, errSuperseded) {
-		level = slog.LevelDebug
-	}
-	slog.Log(context.Background(), level, i18n.T("log.translate_engine_cancelled"),
-		slog.String("engine", engineName), slog.String("request", ar.id), slog.Any("cause", cause))
 }
 
 // CancelTranslate cancels the running request requestID, or only its engine engineName when that
@@ -887,7 +883,7 @@ func (s *Service) ScreenshotTranslate(session string) (*model.ScreenshotResult, 
 	// immediately (shown as soon as content is recognized — no waiting for translation).
 	s.pushScreenshot(ar, model.ScreenshotResult{Image: imageURL, Text: text, Translations: nil, To: to})
 
-	req := model.TranslateRequest{Text: text, From: from, To: to}
+	req := model.TranslateRequest{Text: text, From: from, To: to, Trigger: model.TriggerScreenshot}
 	slog.Debug(i18n.T("log.screenshot_translate_start"), slog.String("target", string(to)), slog.Int("text_len", len(text)))
 	translations := s.translateAllStream(ar, req, imageURL, to)
 
@@ -965,7 +961,7 @@ func (s *Service) ScreenshotRetranslate(session string, from, to model.Language)
 	if err := checkInputLength(cache.text); err != nil {
 		return err
 	}
-	req := model.TranslateRequest{Text: cache.text, From: from, To: to}
+	req := model.TranslateRequest{Text: cache.text, From: from, To: to, Trigger: model.TriggerScreenshotRetranslate}
 	slog.Debug(i18n.T("log.screenshot_retranslate_start"),
 		slog.String("session", session),
 		slog.String("from", string(from)), slog.String("to", string(to)),
@@ -1006,6 +1002,7 @@ func (s *Service) translateAllStream(ar *activeRequest, req model.TranslateReque
 		names = append(names, meta.Name)
 	}
 	runs := s.requests.start(ar, names)
+	logRequest(ar.id, req, names)
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -1019,13 +1016,12 @@ func (s *Service) translateAllStream(ar *activeRequest, req model.TranslateReque
 			defer s.requests.finish(ar, run)
 			slog.Debug(i18n.T("log.screenshot_engine_start"), slog.String("engine", meta.Name))
 			outcome := s.runEngine(ar, run, reg, req)
+			s.recordOutcome(ar.id, ar.seq, req.Auto, meta.Name, outcome)
 			var item model.TranslateResult
 			switch outcome.kind {
 			case outcomeSuperseded:
-				logEngineEnded(meta.Name, ar, errSuperseded)
 				return
 			case outcomeCancelled:
-				logEngineEnded(meta.Name, ar, errUserCancelled)
 				// A cancelled engine is a placeholder card like a failed one, marked Cancelled and
 				// carrying no error. Result is what a chunked translation (#84) had finished.
 				item = model.TranslateResult{
@@ -1046,7 +1042,6 @@ func (s *Service) translateAllStream(ar *activeRequest, req model.TranslateReque
 				item.From = req.From
 				item.Error = partReached(item.Error, outcome)
 			default:
-				s.saveHistory(outcome.res)
 				item = *outcome.res
 			}
 			item.RequestID = ar.id
@@ -1153,8 +1148,16 @@ func (s *Service) ocrWithEngine(ocr engine.OcrEngine, req model.OcrRequest) (*mo
 // logged, not surfaced). An identity result (issue #80) is not saved: history records
 // translations, and a copy of the source text is not one. It is the one choke point every caller
 // of translateWithEngine goes through, so the rule is stated here and nowhere else.
-func (s *Service) saveHistory(res *model.TranslateResult) {
-	if s.history == nil || res == nil || res.Identity {
+//
+// It also writes the result's history line to kai.log (issue #128), under requestID: the row it
+// saved, or why it saved none (identity, a duplicate with the existing row, or the store's error).
+// It is the only writer of history=saved, so every row in History has its line.
+func (s *Service) saveHistory(requestID string, res *model.TranslateResult) {
+	if s.history == nil || res == nil {
+		return
+	}
+	if res.Identity {
+		logHistorySkipped(slog.LevelInfo, requestID, res.Engine, historyIdentity)
 		return
 	}
 	fromOCR := int64(0)
@@ -1173,9 +1176,10 @@ func (s *Service) saveHistory(res *model.TranslateResult) {
 	}
 	// Dedupe: translations with identical content are not stored twice.
 	if dup, _ := s.history.FindByKey(ctx, res.Text, string(res.From), string(res.To), engineID, fromOCR); dup > 0 {
+		logHistorySkipped(slog.LevelInfo, requestID, res.Engine, historyDuplicate, "row", dup)
 		return
 	}
-	if _, err := s.history.InsertHistory(ctx, historystore.InsertHistoryParams{
+	row, err := s.history.InsertHistory(ctx, historystore.InsertHistoryParams{
 		Text:      res.Text,
 		Result:    res.Result,
 		FromLang:  string(res.From),
@@ -1183,9 +1187,13 @@ func (s *Service) saveHistory(res *model.TranslateResult) {
 		EngineID:  engineID,
 		FromOcr:   fromOCR,
 		CreatedAt: time.Now().UnixMilli(),
-	}); err != nil {
+	})
+	if err != nil {
 		slog.Error(i18n.T("log.translate_save_history_failed"), slog.Any("error", err))
+		logHistorySkipped(slog.LevelInfo, requestID, res.Engine, historyStoreFailed)
+		return
 	}
+	logHistorySaved(requestID, res.Engine, row)
 }
 
 // encodeImage encodes image bytes into a base64 string (without the data URL prefix).
