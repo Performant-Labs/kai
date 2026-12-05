@@ -206,6 +206,7 @@
   "log.copykey_restore_clipboard_failed": "[复制键] 唤起主窗口 还原剪贴板失败",
   "log.copykey_send_combo_empty": "[复制键] 发送组合键成功但剪贴板为空（疑似未获辅助功能授权）",
   "log.copykey_send_combo_failed": "[复制键] 发送组合键失败（可能未获辅助功能授权）",
+  "log.copykey_stale_clipboard": "[复制键] 复制键已发送但复制未到达；剪贴板仍是其他文本（不作为选中内容）",
   "log.correct_done": "[纠错] 已完成",
   "log.correct_failed": "[纠错] 纠错失败，按原文翻译",
   "log.correct_rejected": "[纠错] 纠错结果未通过校验，按原文翻译",

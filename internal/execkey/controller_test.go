@@ -153,7 +153,7 @@ func TestPollClipboardText_CapturesValueLandingAfterOldSixHundredMsCeiling(t *te
 
 func TestGuardedCopy_PermissionMissing_NeverRunsTheCopyAndReportsIt(t *testing.T) {
 	ran := 0
-	text, err := guardedCopy(func() bool { return false }, func() string { ran++; return "x" })
+	text, err := guardedCopy(func() bool { return false }, func() (string, error) { ran++; return "x", nil })
 	if !errors.Is(err, ErrAccessibilityMissing) {
 		t.Fatalf("err = %v, want ErrAccessibilityMissing", err)
 	}
@@ -167,16 +167,30 @@ func TestGuardedCopy_PermissionMissing_NeverRunsTheCopyAndReportsIt(t *testing.T
 
 func TestGuardedCopy_PermissionPresent_RunsTheCopyOnceAndReturnsItsText(t *testing.T) {
 	ran := 0
-	text, err := guardedCopy(func() bool { return true }, func() string { ran++; return "picked" })
+	text, err := guardedCopy(func() bool { return true }, func() (string, error) { ran++; return "picked", nil })
 	if err != nil || text != "picked" || ran != 1 {
 		t.Fatalf("text=%q err=%v ran=%d, want picked/nil/1", text, err, ran)
 	}
 }
 
 func TestGuardedCopy_PermissionPresentButNothingSelected_IsNotAPermissionError(t *testing.T) {
-	text, err := guardedCopy(func() bool { return true }, func() string { return "" })
+	text, err := guardedCopy(func() bool { return true }, func() (string, error) { return "", nil })
 	if err != nil || text != "" {
 		t.Fatalf("text=%q err=%v, want an empty selection with no error", text, err)
+	}
+}
+
+// Issue #176: a copy whose key was posted but whose result never arrived (the clipboard still
+// holds old text) is reported by the capture itself as ErrStaleClipboard. guardedCopy passes that
+// error up unchanged, so CopySelection's caller can tell it apart, and it is not the permission
+// error: the key was posted, so the Accessibility message would be wrong.
+func TestGuardedCopy_PermissionPresent_PassesTheCapturesStaleErrorThrough(t *testing.T) {
+	text, err := guardedCopy(func() bool { return true }, func() (string, error) { return "", ErrStaleClipboard })
+	if !errors.Is(err, ErrStaleClipboard) || text != "" {
+		t.Fatalf("text=%q err=%v, want empty and ErrStaleClipboard", text, err)
+	}
+	if errors.Is(err, ErrAccessibilityMissing) {
+		t.Fatalf("err = %v also matches ErrAccessibilityMissing; a stale copy is not a missing permission", err)
 	}
 }
 
