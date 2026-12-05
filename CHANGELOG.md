@@ -7,12 +7,17 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 ## [Unreleased]
 
+<!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->
+
 ### Changed
 - Kai now requires macOS 27 or later. The app, its Go code and the Swift bridge are all built for macOS 27.0 as a fixed minimum; the bridge no longer takes its minimum from whichever SDK happens to be installed (#160). A Mac still on macOS 26 cannot open this build, and the in-app updater does not check the macOS version first: on macOS 26, do not update Kai; stay on 0.6.x or upgrade macOS. `make build-assets` now sets the minimum in both Info.plists after Wails regenerates them, because Wails' templates hardcode 12.0.0.
 
 ### Bug Fixes
 - A failed translation now says why for every engine: OpenAI, Anthropic, Gemini, DeepL, Tencent, Youdao, Baidu and Apple each map their provider's error codes to a clear reason (bad or missing key, out of credits or quota, rate limited, provider down, text too long, language pair not available) instead of a generic engine error. An AI answer that the provider cut off at its output limit is now reported as "text too long" instead of being shown as a complete translation, and Apple's "language pair not available" message no longer depends on the macOS language (#146-#151, #164, #201).
 - Baidu translations of text with line breaks now keep every line. Kai used only the first entry of Baidu's response, so a multi-line text came back as its first line; the entries are now joined in order with newlines, and blank lines survive.
+
+### Known Issues
+- Faster System translation (Settings > Translation Engines) is off by default, and its label says it is lower quality. It needs the traditional translation language packs for the pair (System Settings > General > Language & Region > Translation Languages); without them Kai says so and uses the standard mode for that translation. A check on real text found no dropped, reordered or repeated text for English to Spanish and Spanish to English at any length up to 18,200 characters, and it was about 11 times faster on long text. A Chinese or Japanese pair has not been checked yet ([#10](https://github.com/Performant-Labs/kai/issues/10)).
 
 ## [0.6.2] - 2026-10-21
 - The translate window cannot be closed anymore: its close button is gone, and Cmd+W (and any other close path) now hides it instead — the window keeps its text and results and comes back from the tray menu or the translate hotkey, so the app's main window can no longer be lost until Kai quits (#112).

@@ -119,6 +119,15 @@ CJK boundary search (session 1, single runs each): 12,800 runes passed (326.4 s)
 
 **Chunk size for #84 (a doc figure, not a new constant).** Median latency is about 8-9 ms per rune for Latin scripts (en>zh-Hans, en>es) and about 22-31 ms per rune for CJK and Japanese source text (zh-Hans>en, ja>en). A chunk that should feel like progress rather than a long silent wait, about 30 s of work on this machine, is roughly 3,500 Latin runes or 1,200 CJK/Japanese-source runes. Neither is a round number the data argues for over the other; #84's brief should cite this paragraph rather than a new constant.
 
+## Apple's batch API: not adopted (#156)
+
+**Decision (2026-12-04): the Apple engine keeps sending each chunk as its own call, and Kai does not use Apple's batch API** (`translate(batch:)` / `translations(from:)`). No code dispatches through it, so the chunk loop is unchanged: `callEngineChunked` sends every engine's chunks one call each, at most two in flight. The speed lever Kai adopted instead is #10's fast mode, `.lowLatency`, which is about 12 times faster (see `docs/quality-limits.md` for its quality check).
+
+- **Latency: no gain.** One batch call of four 1,500-character parts took 24.1 s, and four separate calls of the same text took 23.2 s. Parallel calls gave 0.93 to 1.15 times the speed. Apple serializes requests, so a batch waits in the same queue. These figures come from #10's one-off probe of 2026-09-30 (`zz_parallel_test.go` on PR #12's branch), not from `TestProbeApple`. The probes in this repository cannot re-run them.
+- **The same-source-language rule is compatible as built.** A batch needs one source language for all its parts. The chunk loop already pins the source after chunk 1: an auto-source request sends chunk 1 alone, then sends every later chunk with the language chunk 1 detected, or with the user's pin (`internal/translate/service_chunk.go:110-140`). So chunks 2 to n would always share one source. The rule does not block adoption, and it is no reason to adopt either.
+- **Cancel drain and quality under batch: not measured.** Nothing adopts the batch API, so neither was measured. The 92 s cancel tail at the 18,200-rune ceiling (kai-private #157) and the finding of no quality loss with size (#152, #153, `docs/quality-limits.md`) both describe today's sequential call shape.
+- **What would reopen it:** a macOS release whose batch API runs parts at the same time. In that case, measure batch against sequential with a gated probe in `internal/engine/enginelimits` (the #119 pattern), including the cancel drain and the quality probe, before adopting it. An adoption would replace only the Apple dispatch inside `callEngineChunked`. The splitter, reassembly, progress and cancel logic would not change.
+
 ## How to re-run the apple probe (#119)
 
 The probe (`TestProbeApple` in `internal/engine/enginelimits/probe_test.go`) goes through `engine.NewApple()`. Each session runs a fixed plan, cheapest first, so the time cap cuts the least valuable data:

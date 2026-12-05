@@ -9,6 +9,10 @@ good. This page is #152/#153's tooling and, once the real run has happened, its 
 DeepL) and #153 (with `KAI_ENGINE_PROBE_DEEPL=1`) — and their results are in the "Results" section
 below. No degradation was found on any signal, at any size up to 18,200 runes.
 
+**#10's fast mode (2026-12-04): measured for `en>es` and `es>en`; the CJK pair waits.** The
+`.lowLatency` packs for Chinese and Japanese are not installed on the measuring Mac. See "Fast
+mode against standard (#10)" at the end of this page.
+
 ## What the probe measures
 
 `TestProbeQuality` (`internal/engine/enginelimits/quality_probe_test.go`) reuses #119's session,
@@ -19,9 +23,12 @@ or the authoritative test command (`TestProbeNotWiredIntoSuiteOrCI`,
 `TestQualityProbeRunGuideTimeoutAndKnobs` in `guard_test.go` check this).
 
 The plan (`buildQualityPlan`) is #151's epic scope: all four of #119's pairs — `en>zh-Hans`,
-`zh-Hans>en`, `en>es`, `ja>en` (ja>en only when Japanese is installed) — at the same six sizes
-#119 already measured latency at: 400, 1,600, 6,400, 12,800, 16,400 and 18,200 runes. One run per
-point, not #119's three: this measures a quality trend across size, not latency variance.
+`zh-Hans>en`, `en>es`, `ja>en` (ja>en only when Japanese is installed) — plus `es>en`, which #10
+added (real Spanish prose translated into English; `en>es`'s round trip only translates Apple's own
+Spanish back), at the same six sizes #119 already measured latency at: 400, 1,600, 6,400, 12,800,
+16,400 and 18,200 runes. One run per point, not #119's three: this measures a quality trend across
+size, not latency variance. The sessions recorded under "Results" for #152/#153 ran before `es>en`
+existed, with four pairs.
 
 At each point:
 
@@ -58,7 +65,22 @@ At each point:
    probe's noise (#153's own framing) — DeepL is not ground truth here.
 
 Every point also appends a line to the progress file (same `statusLine`/`appendStatus` as #119,
-`phase="quality"`), so a long session can be tailed the same way.
+`phase="quality"`, or `phase="quality_fast"` in a fast session), so a long session can be tailed the
+same way.
+
+**The strategy (#10).** `KAI_ENGINE_PROBE_STRATEGY=fast` runs the same plan with Apple's
+`.lowLatency` mode on (what the "Faster System translation" setting runs), through
+`engine.SetAppleFastTranslate`, which the probe turns off again when the test ends. Every point is
+labelled with its strategy, and a fast plan has exactly the standard plan's points, so a comparison
+is two sessions, one per strategy. A fast session never records a standard-mode result as fast:
+
+- it stops before any call when the loaded bridge lacks `kai_translate_strategy` (the engine would
+  silently drop the strategy);
+- each pair's one-sentence precheck, forward and back, runs in the fast mode, and a pair whose
+  result carries the engine's missing-pack Notice (its `.lowLatency` pack is not installed) is
+  dropped from the plan and logged (`PROBE quality_precheck ... low_latency_pack=missing`);
+- a measured call whose result carries that Notice fails its point (`PROBE quality_fallback`, status
+  kind `quality_forward_fallback` or `quality_roundtrip_fallback`); the point is not scored.
 
 ## How to re-run
 
@@ -70,12 +92,16 @@ Build the bridge, then from the repository root on a quiet Mac:
 KAI_ENGINE_PROBE=1 CGO_ENABLED=1 caffeinate -is go test -tags enginelimits -ldflags=-linkmode=external -run TestProbeQuality -timeout 115m -count=1 -v ./internal/engine/enginelimits/
 ```
 
+Add `KAI_ENGINE_PROBE_STRATEGY=fast` for #10's fast-mode session (needs the traditional
+`.lowLatency` language packs; a pair without them is dropped, see "The strategy" above).
+
 Add `KAI_ENGINE_PROBE_DEEPL=1` to also run #153's DeepL reference calls (needs a DeepL API key
 configured in Kai's own Settings first; nothing new to wire). **Cost estimate (#153):** 400 +
-1,600 + 6,400 + 12,800 + 16,400 + 18,200 = 55,800 source characters per pair, four pairs, one run
-each = ~223,200 characters for a full session; DeepL's Pro pricing has historically run near
-$25 / 1,000,000 characters, so roughly $5.58 per full session (confirm the account's current rate
-before running; #153 explicitly did not verify current pricing against a live source).
+1,600 + 6,400 + 12,800 + 16,400 + 18,200 = 55,800 source characters per pair, five pairs since
+#10 added `es>en` (four in #153's own session), one run each = ~279,000 characters for a full
+session; DeepL's Pro pricing has historically run near $25 / 1,000,000 characters, so roughly
+$6.98 per full session ($5.58 with four pairs; confirm the account's current rate before running;
+#153 explicitly did not verify current pricing against a live source).
 
 The knobs, environment variables read only by `probeConfigFromEnv` (`plan.go`), after the gate:
 
@@ -92,6 +118,9 @@ The knobs, environment variables read only by `probeConfigFromEnv` (`plan.go`), 
 	                                lines apart if both run in the same session)
 	KAI_ENGINE_PROBE_DEEPL          1 turns on #153's DeepL reference calls (default 0: off, no
 	                                DeepL call, no cost)
+	KAI_ENGINE_PROBE_STRATEGY       the Apple strategy the session measures (#10): standard (the
+	                                default, the Apple Intelligence path) or fast (the .lowLatency
+	                                mode); any other value stops the probe before it starts
 
 `KAI_ENGINE_PROBE_REPEATS` and `KAI_ENGINE_PROBE_SKIP_BOUNDARY` are #119's own knobs
 (`TestProbeApple`'s ladder repeats and boundary bisection); the quality probe reads
@@ -110,8 +139,12 @@ untested points first.
 
 ## Reading the log
 
-- `PROBE quality_plan points=N include_ja=<bool> deepl=<bool>` — the session's plan size and the
-  two runtime decisions (Japanese installed, DeepL on).
+- `PROBE quality_precheck pair=... strategy=fast low_latency_pack=ok|missing|error ...` — fast
+  sessions only: each pair's `.lowLatency` check; a pair that is not `ok` is skipped.
+- `PROBE quality_plan points=N strategy=standard|fast include_ja=<bool> deepl=<bool> dropped_pairs="..."` —
+  the session's plan size, its strategy, the runtime decisions (Japanese installed, DeepL on) and
+  the planned pairs a fast session dropped (a dropped `ja>en` is never planned, so only its
+  `quality_precheck` line shows it).
 - `PROBE quality structural pair=... runes=... paragraphs=... dropped=[...] reordered=<bool> repeated_sentences=N repeated_paragraphs=N latency_ms=...` —
   one line per point's structural verdict.
 - `PROBE quality structural_detail ...` — only when a defect fired: the actual repeated text and a
@@ -122,9 +155,15 @@ untested points first.
   `KAI_ENGINE_PROBE_DEEPL=1`: Apple's forward result scored against DeepL's.
 - `PROBE quality_error pair=... runes=... stage=forward|roundtrip|deepl error=...` — an Apple or
   DeepL call failed at that point; the point's other lines are skipped, the session moves on.
+- `PROBE quality_fallback pair=... runes=... strategy=... stage=forward|roundtrip notice=...` — the
+  engine fell back to the standard mode on that call; the point fails the test and is not scored.
 - `PROBE quality_budget_exhausted elapsed_s=... remaining="..."` — the session stopped at the
   time cap; `remaining` lists what it did not get to.
-- `PROBE quality_done elapsed_s=... partial=<bool> load1=...` — the session's end.
+- `PROBE quality_done elapsed_s=... strategy=... partial=<bool> fallbacks=N load1=...` — the
+  session's end.
+
+Since #10, the point lines (`structural`, `structural_detail`, `roundtrip`, `deepl_divergence`,
+`quality_error`) also carry `strategy=standard|fast`.
 
 ## Results
 
@@ -212,3 +251,94 @@ found Apple's own failure point — see `docs/engine-limits.md`) would show degr
 past 18,200 runes. This probe deliberately stopped at Kai's actual usable ceiling, since testing
 further would measure something the app cannot send today; if #106 raises the output-buffer limit
 in the future, this ladder would be the template for re-checking the new range.
+
+## Fast mode against standard (#10)
+
+Issue #10 asked for a quality check of Apple's fast mode (`.lowLatency`, the "Faster System
+translation" setting) against the standard mode on real text, for `en>es`, `es>en` and one CJK
+pair, before the mode is recommended.
+
+**Status: two of the three pairs are measured. The CJK pair waits for its pack.** This Mac has the
+standard languages installed (47, including Chinese and Japanese) but not the `.lowLatency` packs
+for `en>zh-Hans`, `zh-Hans>en` or `ja>en`. On those pairs the fast session's precheck came back with
+the engine's missing-pack Notice, so the probe dropped them (`low_latency_pack=missing`) and measured
+nothing for them in the fast mode.
+
+All sessions ran on one Mac and one bridge build: Apple M1 Max, macOS 27.2.1 (26B131), 10 cores,
+32 GB, Go go1.27.4, bridge sha256 `c341266e01ed82b86e382cb8218fc2e1d801562400db0f689ce41ade862afd50`.
+Other work was running on the Mac. The load figures below matter for latency only: Apple's output
+for a given text does not depend on the load. The standard 400-rune points below reproduce #152's
+scores exactly.
+
+| Session | Started (MST) | What it ran | Load at start | Elapsed | Result |
+|---|---|---|---|---|---|
+| fast | 2026-12-04 17:27 | `KAI_ENGINE_PROBE_STRATEGY=fast`, full ladder | 9.1 (quiet) | 223 s | PASS, not partial, 12 points (`en>es`, `es>en` at all six sizes), 0 fallbacks; `en>zh-Hans`, `zh-Hans>en`, `ja>en` dropped, pack missing |
+| standard smoke | 2026-12-04 17:37 | standard, `KAI_ENGINE_PROBE_MAX_RUNES=1000` | 51.0 (busy) | 117 s | PASS, not partial, 5 points (every pair at 400 runes) |
+
+Two attempts at a standard session capped at 6,400 runes (17:31 and 17:39) stopped at the
+quiet-machine gate: the 1-minute load stayed above 10 for five minutes (about 58 and 63 when
+they gave up). Neither made an Apple call.
+
+### Structural integrity: no defects in the fast mode
+
+All 12 fast points: `dropped=[]`, `reordered=false`, `repeated_sentences=0`,
+`repeated_paragraphs=0`. The 5 standard smoke points are clean too. The fast mode never dropped,
+reordered or repeated text, at any size up to 18,200 runes.
+
+### Round-trip drift, fast against standard
+
+| Pair | Strategy | 400 | 1,600 | 6,400 | 12,800 | 16,400 | 18,200 |
+|---|---|---|---|---|---|---|---|
+| en>es | fast | 0.8900 | 0.9021 | 0.9021 | 0.9004 | 0.9011 | 0.9007 |
+| en>es | standard (#152) | 0.8700 | 0.8797 | 0.8731 | 0.8721 | 0.8736 | 0.8730 |
+| es>en | fast | 0.9586 | 0.8684 | 0.8657 | 0.8671 | 0.8692 | 0.8691 |
+| es>en | standard | 0.9561 | not run | not run | not run | not run | not run |
+
+The `en>es` standard row is #152's session (macOS 27.0). This run's standard smoke point gave
+0.8700 at 400 runes, the same score. `zh-Hans>en` also matched exactly (0.7000). `en>zh-Hans` and
+`ja>en` moved slightly (0.7568 against 0.7698, and 0.5556 against 0.5637). So the standard mode
+gives the same `en>es` output on this macOS build, and #152's row is a fair counterpart.
+
+How to read this:
+
+- **No size trend.** Like the standard mode, the fast mode is flat from 1,600 runes up, in both
+  pairs. A long text in the fast mode is no worse than a short one. `es>en`'s higher score at 400
+  runes is a property of the text, not of the mode: the standard mode scores the same 400-rune text
+  0.9561.
+- **A higher round-trip score does not mean better.** The fast mode scores about 0.03 above the
+  standard mode in `en>es` at every size. A round trip rewards literal translations, because a
+  literal translation comes back close to its source; it does not measure fluency. This check can
+  show that the fast mode keeps the text intact and does not drift with length. It cannot show that
+  the fast mode reads as well as the standard mode, so the setting's "lower quality" label stands.
+  A reference translator (#153's `KAI_ENGINE_PROBE_DEEPL=1`) or a human read of both outputs is the
+  signal that could rank the two modes. Neither was run here: DeepL calls are billed, and the
+  operator has not approved that cost.
+
+### Speed
+
+Forward-call latency of the fast session (ms; the round trip is in the log):
+
+| Pair | 400 | 1,600 | 6,400 | 12,800 | 16,400 | 18,200 |
+|---|---|---|---|---|---|---|
+| en>es | 1,469 | 2,019 | 4,818 | 8,732 | 11,102 | 12,298 |
+| es>en | 941 | 1,345 | 3,158 | 5,765 | 7,318 | 7,792 |
+
+At 18,200 runes that is 0.68 ms per rune for `en>es` and 0.43 for `es>en`. #119's standard `en>es`
+medians were 4.9-5.0 s, 15.0-15.7 s and 55.0-56.3 s at 400, 1,600 and 6,400 runes
+(`docs/engine-limits.md`, two sessions), so the fast mode is about 3 times faster at 400 runes, 7
+times at 1,600 and 11 times at 6,400.
+The gap widens with size because each call has a fixed cost. That is in line with #10's "about
+12x" for long text.
+
+### What is left for #10
+
+One more pair of sessions, on a quiet Mac, after installing the `.lowLatency` pack for Chinese
+(Simplified), and for Japanese if `ja>en` should be covered too:
+
+1. a fast session (`KAI_ENGINE_PROBE_STRATEGY=fast`), which also re-measures `en>es` and `es>en`
+   (fast output for the same text is expected to repeat, as the standard mode's did);
+2. a full standard session (`KAI_ENGINE_PROBE_BUDGET_MIN=170`, `-timeout 195m`; about 2 h 20 min
+   with five pairs, from #152's 2 h 04 min for four), which fills the `es>en` standard row above
+   400 runes and gives today's CJK baseline.
+
+Record both here, in the tables above, and the CJK pair in the same form.
