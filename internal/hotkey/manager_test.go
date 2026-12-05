@@ -143,6 +143,21 @@ func TestTriggerCopyKey_OverlappingCallIsSkipped(t *testing.T) {
 	}
 }
 
+// Issue #176: a copy key whose copy never arrived (old text still on the clipboard) comes back as
+// ("", execkey.ErrStaleClipboard). It ends in the ordinary copy-key failure toast, exactly once:
+// no fill (the old text must never reach the input box) and no Accessibility message (the key was
+// posted, so the permission is not the problem).
+func TestTriggerCopyKey_StaleCopy_EmitsCopyKeyFailedNotTheOldTextOrThePermissionMessage(t *testing.T) {
+	h, w, e := newTestManager(), &fakeWindow{}, &fakeEmitter{}
+	h.triggerCopyKey(w, e, func() (string, error) { return "", execkey.ErrStaleClipboard })
+	if w.shows != 1 || w.focuses != 1 {
+		t.Fatalf("shows=%d focuses=%d, want 1/1", w.shows, w.focuses)
+	}
+	if e.n != 1 || e.name != events.EventCopyKeyFailed || len(e.args) != 0 {
+		t.Fatalf("emit = %d %q %#v, want exactly one %q with no payload", e.n, e.name, e.args, events.EventCopyKeyFailed)
+	}
+}
+
 // ---- Issue #194: a missing Accessibility permission is reported as such, once in a while ----
 
 func missingPermission() (string, error) { return "", execkey.ErrAccessibilityMissing }

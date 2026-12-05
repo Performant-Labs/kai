@@ -23,3 +23,25 @@
 - **Assumed:** the Wails v3.0.0-beta.24 clipboard in the module cache is the one Kai builds against (go.mod pin). Wave-1 file ownership is unchanged from round 1 (epic #198).
 - **Hedged:** this was a read-only review, and nothing was built or run. Warn 5's conclusion (today's sequence already returns "" when the copy does not arrive) comes from reading `copyAndRestore`, `copyWithHotkey` and Wails' `clipboard_darwin.go`, not from a run. The real WhatsApp cause is still undetermined, and the owner's hand check decides it.
 - **Evidence:** read brief.md (as amended), round-1 handoff-A.md, decisions.md and issue #176. Read `internal/execkey/{controller,copy_darwin,copy_other}.go` and their tests, `internal/doublecopy/{source,platform_darwin,platform_other,service}.go`, `internal/hotkey/manager.go` (:130-176, :225-313, :400-430) and `internal/selection/{service,clipboard}.go`. Read Wails `pkg/application/{mainthread,clipboard,clipboard_manager,clipboard_darwin}.go`, `main.go` (:150-175, :296-310), `pkg/swiftbridge/load.go` and the i18n split, merge and guard tests.
+
+## T (Phase 4, RED, 2026-12-04, 5:10 PM MST): RED valid
+- **Decided:** RED is valid. The handoff is docs/handoffs/0215-run-e-macos-behaviour/handoff-T-red.md.
+  - New file: `internal/execkey/capture_sequence_darwin_test.go`, with T1-T5. They drive the real `CopySelection` sequence through 4 seam fakes, and T2 is the issue's Wanted test.
+  - Changed files: `controller_test.go` (the `guardedCopy` tests move to an error-returning `run`, plus one new pass-through test), `own_copy_darwin_test.go` (retargeted) and `internal/hotkey/manager_test.go` (the stale outcome maps to one `EventCopyKeyFailed`).
+  - Contract names fixed for F: `readClipboard`, `writeClipboard`, `postKey(key string, modifiers []string) error`, `changeCount() int64`, `ErrStaleClipboard` and `log.copykey_stale_clipboard`.
+  - The mark-first pin shape chosen (A warn 2): `MarkOwnCopy` lives in `postKey`'s real default, directly before the dispatch. The pin now scans every non-test file in the package and needs at least 1 tap, not at least 2.
+- **Assumed:**
+  - The Go compile-level RED for brand-new symbols is accepted, as in runs 96 and 0112.
+  - The stale log line must be at Info or above, so that it reaches kai.log for the owner's hand check. The empty sibling is at Warn.
+  - O kept the brief's "length only", so A warn 5's optional extra fields are not pinned. They are not forbidden either.
+- **Hedged:**
+  - The per-test reasons were shown in a throwaway shim copy outside the worktree, since removed, not in the tree itself.
+  - The new sequence tests are darwin-only, so ubuntu CI does not run them.
+  - T2's RED is on the sentinel and log, not on "old text translated", because on a real pasteboard today's code already returns "" (A warn 5). T3 is the only assertion-level "wrong text returned" failure, and it models text changing with no pasteboard write.
+  - The WhatsApp check is still the owner's.
+- **Evidence:**
+  - Baseline: `go test` of execkey, hotkey and i18n were all ok.
+  - `bash scripts/test-unit.sh`: execkey and hotkey fail to build on the contract symbols only, and every other Go package is ok.
+  - Plumbing shim: T2 (both subtests) fails with `err = <nil>, want ErrStaleClipboard`, and T3 fails with `returned "text the user did not select"`. Everything else passes.
+  - Full sketch: green.
+  - Mutations caught: the stale log at Debug, the stale log carrying the text, and an unknown count failing closed.
