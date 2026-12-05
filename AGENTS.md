@@ -45,6 +45,8 @@ fetch it with your `gh` login:
   `second-opinion` / `panel`).
 - Never print or store a token or key; never edit gate settings or credentials, force, or move a tag.
 - Check `Closes` or `Refs` in the body of a pipeline pull request.
+- A run stops at `awaiting-merge` (`mergeMode: manual` in `.aftersight/project.json`): the pull request merges
+  through the Mergify queue (`@mergifyio queue`) once every review finding is fixed or dismissed in writing.
 - A failing check is a stop: report the row and message, and ask.
 
 **The release owns the process, not the model.** Phase order (pre-flight → survey-brief → design →
