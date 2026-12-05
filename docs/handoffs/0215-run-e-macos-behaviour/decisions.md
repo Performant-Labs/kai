@@ -80,3 +80,9 @@
 - **Assumed:** a second poll function that falls back to the first is acceptable, because round-2 warn 3 recommended "a single successor" and the two share constants.
 - **Hedged:** three warns remain (two pollers in one package, a `NewPlatformSource(nil)` call per poll tick, and the retargeted own-copy pin). None blocks.
 - **Evidence:** the diff `8e1027f..4b1b87e` was read for `controller.go`, `copy_darwin.go`, `copy_other.go`, the manager test and the logs.json files. `main.go` and `internal/doublecopy` have no changes.
+
+## T (Phase 7 re-entry, test-only rework for S findings, 2026-12-04): GREEN, PASS
+- **Decided:** Replaced T2's second subtest with a new test, `TestCopySelection_CountMovesButTheOldTextIsBack_IsAStaleCopyNotTheSelection`, and flattened T2 to its one real scenario, so the count of tests is unchanged. No production code changed.
+- **Assumed:** the install-release.test.sh "image is unmounted again" failure in the first full run is a machine-global `hdiutil` race with a CoreSimulator image, because the rerun exited 0 and nothing in that script's inputs changed.
+- **Hedged:** T1-T5 and T2b are darwin-only, so ubuntu CI does not run them. Lint did not run locally (toolchain mismatch). The WhatsApp hand check is still the owner's.
+- **Evidence:** removing only `&& current != stale` at `controller.go:142` (go -overlay, outside the worktree) fails T2b alone: `returned "old clipboard text, put back after the key 4tRw8Lz"`. On F's code, T2b passes. `bash scripts/test-unit.sh` exit 0 on the rerun (execkey ok 9.7s, frontend 895/895, release-script tests PASS). gofmt and `go vet ./internal/execkey/` clean.

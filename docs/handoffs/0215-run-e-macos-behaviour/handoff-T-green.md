@@ -1,20 +1,37 @@
 # Handoff-T-green: Phase 7 - Run E: native macOS behaviour (#176 only; #155 out of this run)
 
-**Date:** 2026-12-04
+**Date:** 2026-12-04 (re-written for the test-only rework round)
 **Branch:** issue-0215-run-e-macos-behaviour
 **Issue:** #215 (story #176)
 **Handoff-F reviewed:** docs/handoffs/0215-run-e-macos-behaviour/handoff-F.md
 **Handoff-T-red:** docs/handoffs/0215-run-e-macos-behaviour/handoff-T-red.md
 
+## Test-only rework (S findings, #678): what changed
+Only `internal/execkey/capture_sequence_darwin_test.go` changed. No production file was touched (`git status` shows that one file modified).
+
+1. **Finding 1, no test for the `current != stale` guard (`controller.go:142`):** covered by the new T2b.
+   - Scenario: the step-2 clear does not land, so `before` is the old text. The target app then writes that same old text after the key post, so the count moves but the text is unchanged.
+   - Expected `("", ErrStaleClipboard)`.
+2. **Finding 2, T2's second subtest ("a clipboard manager restores the old text after each write") took the same branch as the first:** the base is read after the clear, so the manager's extra count bumps were already inside the base. It could not fail alone.
+   - Removed it. T2 is now the single "writes do not land" scenario (no table, no `t.Parallel`), and its comment no longer claims the clipboard-manager case.
+   - Net test count: T2 had 2 subtests, now T2 (1 scenario) plus T2b (1 test), so 2 in total, no net change.
+
+**Mutation check (throwaway `go -overlay`, copy kept outside the worktree, removed after):** deleting only `&& current != stale` from `pollCopiedText`:
+- `TestCopySelection_CountMovesButTheOldTextIsBack_IsAStaleCopyNotTheSelection` FAILS with `CopySelection returned "old clipboard text, put back after the key 4tRw8Lz": the old text coming back after the key was taken as the selection`.
+- No other test fails, so T2b alone pins the guard.
+- On F's real code T2b PASSES (1.24s).
+
 ## GREEN confirmation
-Authoritative command, run under the build env and process guard: `bash scripts/test-unit.sh` -> **exit 0**.
+Authoritative command, run under the build env and process guard: `bash scripts/test-unit.sh` -> **exit 0** (re-run after the rework).
+- One earlier run in this round exited 1: `scripts/install-release.test.sh` check "... and the image is unmounted again" (`hdiutil info | grep -c image-path` differs before and after). `hdiutil info` is machine-global and showed a system CoreSimulator image come and go, so this is an environment race, not a result of this change (test-only change in `internal/execkey`; no script touched). The immediate re-run exited 0 with every check ok. Go and frontend stages were green in both runs.
 - Go stage: every package `ok` (execkey 8.7s, hotkey, i18n, doublecopy, selection, translate, service, settings, engine, and the rest). No FAIL line anywhere in the log.
 - Frontend: `Test Files 82 passed (82)`, `Tests 895 passed (895)`.
 - Release-script tests: all `ok`, ending in `PASS`.
 
 Targeted `go test -vet=off -count=1 -v ./internal/execkey/ ./internal/hotkey/`: all PASS. This includes:
 - T1 `TestCopySelection_CopyArrives_ReturnsTheSelectionAndRestoresTheUsersClipboard`
-- T2 `TestCopySelection_ClipboardNeverChanges_ReportsAStaleCopyNotTheOldText` (2 subtests)
+- T2 `TestCopySelection_ClipboardNeverChanges_ReportsAStaleCopyNotTheOldText` (one scenario since the test-only rework below)
+- T2b `TestCopySelection_CountMovesButTheOldTextIsBack_IsAStaleCopyNotTheSelection` (added in the rework, replaces T2's second subtest)
 - T3 `TestCopySelection_TextChangesWithoutTheChangeCountMoving_IsNotTakenAsTheSelection`
 - T4 `TestCopySelection_CopyKeyGetsNothing_IsAnEmptySelectionNotAStaleCopy`
 - T5 `TestCopySelection_ChangeCountUnknown_StillReturnsTheCopiedSelection`

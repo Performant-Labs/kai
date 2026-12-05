@@ -180,68 +180,74 @@ func TestCopySelection_CopyArrives_ReturnsTheSelectionAndRestoresTheUsersClipboa
 
 // The issue's wanted test: a clipboard that never changes after the simulated copy. Today this
 // already returns "" (the text check rejects the unchanged value); the new behaviour is that the
-// outcome is named (ErrStaleClipboard, not an empty selection) and logged with its length. The
-// second case is a clipboard manager that puts the old text back after each of Kai's writes: the
-// count moves on Kai's own clear but not after the key, which is still a copy that did not arrive.
+// outcome is named (ErrStaleClipboard, not an empty selection) and logged with its length.
 func TestCopySelection_ClipboardNeverChanges_ReportsAStaleCopyNotTheOldText(t *testing.T) {
 	const stale = "old clipboard text, never the selection 9fJ2mQv"
-	cases := []struct {
-		name    string
-		onWrite func(p *fakePasteboard, s string)
-	}{
-		{"writes do not land", func(p *fakePasteboard, s string) {}},
-		{"a clipboard manager restores the old text after each write", func(p *fakePasteboard, s string) {
-			p.count += 2 // Kai's write, then the manager's
-		}},
+	// Writes do not land: neither Kai's clear nor anything else changes the pasteboard.
+	p := &fakePasteboard{text: stale, count: 7, onWrite: func(p *fakePasteboard, s string) {}}
+	e, rec := newSequenceController(t, p, "Ctrl+Shift+C", true)
+
+	text, err := e.CopySelection()
+	if text != "" {
+		t.Fatalf("CopySelection returned %q: the old clipboard text was taken as the selection", text)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			p := &fakePasteboard{text: stale, count: 7, onWrite: tc.onWrite}
-			e, rec := newSequenceController(t, p, "Ctrl+Shift+C", true)
+	if !errors.Is(err, ErrStaleClipboard) {
+		t.Fatalf("err = %v, want ErrStaleClipboard (the copy did not arrive and old text is on the clipboard)", err)
+	}
 
-			text, err := e.CopySelection()
-			if text != "" {
-				t.Fatalf("CopySelection returned %q: the old clipboard text was taken as the selection", text)
-			}
-			if !errors.Is(err, ErrStaleClipboard) {
-				t.Fatalf("err = %v, want ErrStaleClipboard (the copy did not arrive and old text is on the clipboard)", err)
-			}
+	// The custom key ran, then the default key fallback, then the clipboard was restored:
+	// a stale round neither returns early nor skips the fallback.
+	want := []string{
+		`write ""`,
+		"post c [ctrl shift]",
+		"post c [cmd]",
+		`write ""`,
+		fmt.Sprintf("write %q", stale),
+	}
+	if !slices.Equal(p.ops, want) {
+		t.Fatalf("ops = %q\nwant  %q", p.ops, want)
+	}
 
-			// The custom key ran, then the default key fallback, then the clipboard was restored:
-			// a stale round neither returns early nor skips the fallback.
-			want := []string{
-				`write ""`,
-				"post c [ctrl shift]",
-				"post c [cmd]",
-				`write ""`,
-				fmt.Sprintf("write %q", stale),
-			}
-			if !slices.Equal(p.ops, want) {
-				t.Fatalf("ops = %q\nwant  %q", p.ops, want)
-			}
+	// One stale line (or one per round), visible at Info or above, with the length only.
+	key := "log.copykey_stale_clipboard"
+	msg := i18n.T(key)
+	if msg == key {
+		t.Fatalf("i18n key %s is not defined (add it to both split logs.json files, then run scripts/merge-go-i18n.sh)", key)
+	}
+	lines := rec.withMessage(msg)
+	if len(lines) == 0 {
+		t.Fatalf("no %s log line for the stale copy", key)
+	}
+	for _, l := range lines {
+		if l.level < slog.LevelInfo {
+			t.Fatalf("%s logged at %v, want Info or above (it must reach kai.log for the hand check)", key, l.level)
+		}
+		n, ok := l.attrs[i18n.T("log.field_length")]
+		if !ok || n.Kind() != slog.KindInt64 || n.Int64() != int64(len(stale)) {
+			t.Fatalf("%s attrs = %v, want %s=%d", key, l.attrs, i18n.T("log.field_length"), len(stale))
+		}
+	}
+	rec.assertNeverLogged(t, stale)
+}
 
-			// One stale line (or one per round), visible at Info or above, with the length only.
-			key := "log.copykey_stale_clipboard"
-			msg := i18n.T(key)
-			if msg == key {
-				t.Fatalf("i18n key %s is not defined (add it to both split logs.json files, then run scripts/merge-go-i18n.sh)", key)
-			}
-			lines := rec.withMessage(msg)
-			if len(lines) == 0 {
-				t.Fatalf("no %s log line for the stale copy", key)
-			}
-			for _, l := range lines {
-				if l.level < slog.LevelInfo {
-					t.Fatalf("%s logged at %v, want Info or above (it must reach kai.log for the hand check)", key, l.level)
-				}
-				n, ok := l.attrs[i18n.T("log.field_length")]
-				if !ok || n.Kind() != slog.KindInt64 || n.Int64() != int64(len(stale)) {
-					t.Fatalf("%s attrs = %v, want %s=%d", key, l.attrs, i18n.T("log.field_length"), len(stale))
-				}
-			}
-			rec.assertNeverLogged(t, stale)
-		})
+// The text is judged as well as the count: a write after the key that puts the old text back
+// moves the change count but is not the selection. Here Kai's step-2 clear does not land, so the
+// clipboard still holds the old text when the key is posted, and then something (a clipboard
+// manager, an app re-asserting its own contents) writes that same old text again. The count moved,
+// the text is exactly what was there before, and returning it would translate old text as the
+// highlighted selection (the #176 symptom).
+func TestCopySelection_CountMovesButTheOldTextIsBack_IsAStaleCopyNotTheSelection(t *testing.T) {
+	const old = "old clipboard text, put back after the key 4tRw8Lz"
+	p := &fakePasteboard{text: old, count: 21, onWrite: func(p *fakePasteboard, s string) {}}
+	p.onPost = func(p *fakePasteboard) { p.text = old; p.count++ }
+	e, _ := newSequenceController(t, p, "Cmd+C", false)
+
+	text, err := e.CopySelection()
+	if text != "" {
+		t.Fatalf("CopySelection returned %q: the old text coming back after the key was taken as the selection", text)
+	}
+	if !errors.Is(err, ErrStaleClipboard) {
+		t.Fatalf("err = %v, want ErrStaleClipboard (the count moved but the text is the old text)", err)
 	}
 }
 
