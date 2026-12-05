@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"time"
 
-	"cnb.cool/dtapp/kai/internal/doublecopy"
 	"cnb.cool/dtapp/kai/internal/i18n"
 	"cnb.cool/dtapp/kai/internal/selection"
 	"cnb.cool/dtapp/kai/internal/settings"
@@ -118,37 +117,6 @@ func pollClipboardText(read func() string, stale string) string {
 	}
 }
 
-// pollCopiedText is pollClipboardText gated on the pasteboard change count (issue #176). base is
-// the count read right before the copy key was posted; a read is the copy only once the count has
-// moved past base (something wrote the pasteboard after the key) and the text is non-empty and
-// different from stale. Same interval and timeout as pollClipboardText, one loop.
-//
-// It returns the copied text, or "" and leftover: whatever the clipboard held when the poll gave
-// up. A non-empty leftover is a stale copy (the caller reports ErrStaleClipboard and logs its
-// length only, never the text); an empty one is an empty selection.
-//
-// An unknown base (<= 0: the Swift bridge is not loaded, which main.go treats as non-fatal) keeps
-// the text-only check of pollClipboardText, with no leftover, so a missing dylib changes nothing.
-func pollCopiedText(read func() string, stale string, count func() int64, base int64) (text, leftover string) {
-	if base <= 0 {
-		return pollClipboardText(read, stale), ""
-	}
-	deadline := time.Now().Add(pollClipboardTimeout)
-	for {
-		// The count is read before the text, so a write landing between the two reads is at worst
-		// seen one tick later, never text taken as arrived on a count that had not moved.
-		moved := count() > base
-		current := read()
-		if moved && current != "" && current != stale {
-			return current, ""
-		}
-		if time.Now().After(deadline) {
-			return "", current
-		}
-		time.Sleep(pollClipboardInterval)
-	}
-}
-
 // ExecKeyController is the exec key controller: it carries all "program actively simulates a
 // keypress" exec key logic (strictly distinct from RegisteredHotkeyConfig-style "listened-for
 // registration keys"). Exec keys are not part of mgr.Register interception; the registration
@@ -165,12 +133,10 @@ type ExecKeyController struct {
 	// The capture's edges, fields so tests can drive the backup / clear / copy / restore sequence
 	// without a real clipboard or keyboard (issue #176). Nil means the real one:
 	// readClipboard and writeClipboard are selection.Service.ReadClipboardText/WriteToClipboard;
-	// postKey marks Kai's own copy and taps the key on the main thread (defaultPostKey);
-	// changeCount is the pasteboard change count of doublecopy.NewPlatformSource (0 when unknown).
+	// copySeams holds the macOS-only ones (postKey, changeCount: copy_darwin.go), empty elsewhere.
 	readClipboard  func() string
 	writeClipboard func(string) error
-	postKey        func(key string, modifiers []string) error
-	changeCount    func() int64
+	copySeams
 }
 
 func (e *ExecKeyController) accessibilityGranted() bool {
@@ -194,16 +160,6 @@ func (e *ExecKeyController) setClipboard(text string) error {
 		return e.writeClipboard(text)
 	}
 	return e.selection.WriteToClipboard(text)
-}
-
-// pasteboardChangeCount reads the pasteboard change count through the changeCount seam. The real
-// reader is doublecopy's (no second pasteboard bridge); it returns 0 when the count is unknown.
-func (e *ExecKeyController) pasteboardChangeCount() int64 {
-	if e.changeCount != nil {
-		return e.changeCount()
-	}
-	_, pb := doublecopy.NewPlatformSource(nil)
-	return pb.ChangeCount()
 }
 
 // NewExecKeyController constructs the exec key controller.

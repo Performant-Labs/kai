@@ -152,8 +152,7 @@ func newSequenceController(t *testing.T, p *fakePasteboard, customKey string, fa
 		accessibility:  func() bool { return true },
 		readClipboard:  p.read,
 		writeClipboard: p.write,
-		postKey:        p.post,
-		changeCount:    p.changeCount,
+		copySeams:      copySeams{postKey: p.post, changeCount: p.changeCount},
 	}
 	return e, rec
 }
