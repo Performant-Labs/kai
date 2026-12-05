@@ -155,9 +155,15 @@ describe('the source pane is always one textarea (criterion 2, Decision A)', () 
     }
   });
 
-  it('the source textarea has no onfocus, and keeps value, oninput and onbeforeinput unchanged', () => {
+  it('the source textarea keeps value, oninput and onbeforeinput; its onfocus only selects, never swaps the view', () => {
     const [{ tag }] = sourceTextareas();
-    expect(tag).not.toMatch(/\sonfocus=/);
+    // #170 (select all on focus) is the one sanctioned onfocus. #144's rule stands in what it
+    // guards: focusing never turns the pane into another view (click-to-edit), so the handler may
+    // select the text and note the focusing click, and nothing else.
+    expect(attr(tag, 'onfocus')).toBe('onFieldFocus');
+    const focus = fnBody('onFieldFocus');
+    expect(focus).toMatch(/\.select\(\)/);
+    expect(focus).not.toMatch(/\btick\b|\.focus\(\)|\binput\s*=(?!=)|\bresults\s*=(?!=)/);
     expect(attr(tag, 'value')).toBe('input');
     expect(attr(tag, 'oninput')).toBe('onSourceInput');
     expect(attr(tag, 'onbeforeinput')).toBe('onSourceBeforeInput');
@@ -172,14 +178,14 @@ describe('the source pane is always one textarea (criterion 2, Decision A)', () 
 });
 
 describe('the result is always one real, editable textarea (criterion 3, Decision B)', () => {
-  it('the result branch holds exactly one textarea, and its only onclick is the back-translation copy', () => {
+  it('the result branch holds exactly one textarea, and its only onclicks are the back-translation copy and use-as-source', () => {
     const { html } = resultBranch();
     expect(openTags(html, 'textarea')).toHaveLength(1);
     // Issue #144's rule was "no onclick anywhere in the result branch": the result text is
     // never a click target (that is what killed click-to-edit). Issue #8's collector item
-    // later gave the back-translation strip its own copy button — inside this branch, the one
-    // sanctioned onclick. Everything outside that block stays onclick-free, and the block
-    // itself carries exactly one, on the copy button.
+    // later gave the back-translation strip its own copy button, and #133 a use-as-source button
+    // beside it — inside this branch, the two sanctioned onclicks. Everything outside that block
+    // stays onclick-free, and the block itself carries exactly two, one on each button.
     const start = html.indexOf('data-testid="back-translation"');
     expect(start, 'back-translation block not found').toBeGreaterThan(-1);
     const end = html.indexOf('{:else if backBusy}', start);
@@ -187,8 +193,9 @@ describe('the result is always one real, editable textarea (criterion 3, Decisio
     const outside = html.slice(0, start) + html.slice(end);
     expect(outside).not.toMatch(/\sonclick=/);
     const inside = html.slice(start, end);
-    expect(inside.match(/\sonclick=/g) ?? []).toHaveLength(1);
+    expect(inside.match(/\sonclick=/g) ?? []).toHaveLength(2);
     expect(inside).toMatch(/<button[\s\S]*?onclick=\{\(\) => copy\(backShown\.text\)\}/);
+    expect(inside).toMatch(/<button[\s\S]*?onclick=\{useBackAsSource\}/);
   });
 
   it('the result textarea is inside no {#if} of its own within the branch', () => {

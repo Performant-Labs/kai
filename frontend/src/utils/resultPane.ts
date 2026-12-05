@@ -6,10 +6,11 @@
 // defensive fallback on top — '' → the first enabled translate engine — guaranteeing the result
 // pane's engine select never dangles.
 //
-// The status-dot states are a pure function of the fan-out's real output (design §4) plus one
-// flag, whether a translation was requested at all (issue #81):
-//   cancelled = results[engine].cancelled is set (issue #109): the user cancelled that engine. It is
-//             not a failure and wins over everything else, a partial result included;
+// The status-dot states are a pure function of the fan-out's real output (design §4), one flag,
+// whether a translation was requested at all (issue #81), and the request's cancel record (issue
+// #211, below):
+//   cancelled = the user stopped that engine in this request (it is in the cancel record). It is not
+//             a failure and wins over everything else, a restored previous result included;
 //   done    = results[engine].result is a non-empty string (done as soon as a result arrives, regardless of loading);
 //   pending = loading and that engine has no (non-empty) result yet;
 //   failed  = a request was made, !loading and that engine has no (non-empty) result: it reported a
@@ -179,26 +180,91 @@ export function activeEngineFor(
 }
 
 /**
+ * The engines the user stopped in the current request (issues #129, #211; #170 section 7). It is kept
+ * per request, apart from `results`: a Stop marks the engine at once, without waiting for the
+ * backend's cancelled payload, and the record lasts until the next request, Clear or a history Use.
+ * The dot, the pane state and the settle rule read it; nothing reads a cancel off a result entry in
+ * the translate window any more. Opaque on purpose: build and read it only through
+ * emptyCancelRecord / markCancelled / isCancelled.
+ */
+export type CancelRecord = ReadonlySet<string>;
+
+const NO_CANCEL: CancelRecord = new Set<string>();
+
+/** A record with no engine stopped: what a request starts with. */
+export function emptyCancelRecord(): CancelRecord {
+  return new Set<string>();
+}
+
+/** A new record with `engine` entered as stopped; the input record is not changed. */
+export function markCancelled(record: CancelRecord, engine: string): CancelRecord {
+  if (record.has(engine)) return record;
+  const next = new Set(record);
+  next.add(engine);
+  return next;
+}
+
+/** Whether the user stopped `engine` in the request this record belongs to. */
+export function isCancelled(record: CancelRecord, engine: string): boolean {
+  return record.has(engine);
+}
+
+/**
+ * The pane inputs one engine's restore reads and writes: the results and the manual edits. Generic
+ * over the result type, so the window passes its generated TranslateResult entries unchanged.
+ */
+export type PaneEntries<R = PaneResult> = {
+  results: Record<string, R>;
+  edited: Map<string, string>;
+};
+
+/**
+ * One per-engine restore serves both Stops (#170 section 7): `engine` gets its `results` and
+ * `edited` entries back from the snapshot doTranslate took when the request started, or loses them
+ * when the snapshot has none (the blank pane). Every other engine is left exactly as it is, so a
+ * result that arrived before the Stop keeps replacing its own engine's old one. Returns new values;
+ * neither input is changed.
+ */
+export function restoreEngine<R>(
+  current: PaneEntries<R>,
+  snapshot: PaneEntries<R>,
+  engine: string,
+): PaneEntries<R> {
+  const results = { ...current.results };
+  const before = snapshot.results[engine];
+  if (before) results[engine] = before;
+  else delete results[engine];
+  const edited = new Map(current.edited);
+  const edit = snapshot.edited.get(engine);
+  if (edit !== undefined) edited.set(engine, edit);
+  else edited.delete(engine);
+  return { results, edited };
+}
+
+/**
  * A single engine's dot state (the state table of design §4, plus idle from issue #81 and
- * cancelled from issue #109).
+ * cancelled from issues #109 and #211).
  */
 export type DotState = 'pending' | 'done' | 'failed' | 'idle' | 'cancelled';
 
 /**
- * A single engine's dot state: cancelled (the user cancelled it, issue #109) > done (non-empty
- * result) > pending (loading and no result) > failed (a request was made, !loading and no result:
- * it failed or never reported) > idle (nothing was requested, so there is nothing to have failed).
+ * A single engine's dot state: cancelled (the user stopped it in this request, issue #211) > done
+ * (non-empty result) > pending (loading and no result) > failed (a request was made, !loading and
+ * no result: it failed or never reported) > idle (nothing was requested, so there is nothing to
+ * have failed).
  *
  * @param requested whether a translation was requested and not cleared since (issue #81); passed
  *   explicitly by every caller, so an idle window can never be drawn as failed by omission.
+ * @param cancelled the request's cancel record; defaults to no engine stopped.
  */
 export function statusDot(
   engine: string,
   results: Record<string, PaneResult>,
   loading: boolean,
   requested: boolean,
+  cancelled: CancelRecord = NO_CANCEL,
 ): DotState {
-  if (results[engine]?.cancelled) return 'cancelled';
+  if (isCancelled(cancelled, engine)) return 'cancelled';
   if (results[engine]?.result) return 'done';
   if (loading) return 'pending';
   return requested ? 'failed' : 'idle';
@@ -213,16 +279,21 @@ export function statusDots(
   results: Record<string, PaneResult>,
   loading: boolean,
   requested: boolean,
+  cancelled: CancelRecord = NO_CANCEL,
 ): Record<string, DotState> {
   const dots: Record<string, DotState> = {};
   for (const e of engines) {
     if (!isEnabledTranslate(e)) continue;
-    dots[e.value] = statusDot(e.value, results, loading, requested);
+    dots[e.value] = statusDot(e.value, results, loading, requested, cancelled);
   }
   return dots;
 }
 
-/** What the result pane renders (issue #81; cancelled from issue #109). */
+/**
+ * What the result pane renders (issue #81). 'cancelled' is kept for the type's other readers; the
+ * translate window's pane never reaches it since issue #211 (a stopped engine shows its restored
+ * entry or the idle pane).
+ */
 export type PaneState = 'no-engine' | 'loading' | 'result' | 'idle' | 'failed' | 'cancelled';
 
 /** The plain values paneState decides from. */
@@ -240,19 +311,22 @@ export interface PaneStateArgs {
    * not failed.
    */
   requested: boolean;
+  /** The request's cancel record (issue #211); defaults to no engine stopped. */
+  cancelled?: CancelRecord;
 }
 
 /**
  * Which state the result pane is in, one of:
  *   no-engine — no enabled translate engine at all (wins over everything);
  *   loading   — the request is in flight and the active engine has no entry in results yet;
- *   result    — the active engine has a non-empty result (a cancelled engine's partial result
- *               included: cancelling keeps the parts already translated on screen);
- *   cancelled — the user cancelled the active engine and it has no result (issue #109); never
- *               failed;
+ *   result    — the active engine has a non-empty result;
  *   failed    — a request was made and the active engine has no usable result (absent, empty, or
  *               an error payload with no result);
  *   idle      — nothing was requested: the pane stays blank.
+ *
+ * An engine the user stopped (issue #211, #170 section 7) is never loading, failed or cancelled: it
+ * shows the entry the Stop restored as a result, or the idle pane when it had none (a restored
+ * failure payload included: a cancel is never shown as a failure, ADR-0001 (#163)).
  *
  * The two tests on results are deliberately not the same, exactly as the template's chain always
  * was: loading looks at entry presence (an error payload that arrives while loading ends the
@@ -266,26 +340,32 @@ export function paneState({
   results,
   loading,
   requested,
+  cancelled = NO_CANCEL,
 }: PaneStateArgs): PaneState {
   if (!hasEngines) return 'no-engine';
+  if (isCancelled(cancelled, engine)) return results[engine]?.result ? 'result' : 'idle';
   if (loading && !results[engine]) return 'loading';
   if (results[engine]?.result) return 'result';
-  if (results[engine]?.cancelled) return 'cancelled';
   return requested ? 'failed' : 'idle';
 }
 
 /**
- * Whether every engine the backend started has reported for the current request: a result, a
- * failure payload or a cancel (an entry in results either way). This is the settle rule of the
- * result pane: the active engine keeps showing its loading placeholder until it has reported
- * itself or the request has settled, so a fast engine answering first no longer makes a slower
- * active engine read as failed. It reads the started list the backend returned, not the enabled
- * engines, so an enabled engine that was never started cannot hold a request open (issue #109).
- * True when there is nothing to wait for.
+ * Whether every engine the backend started has reported for the current request: a result or a
+ * failure payload (an entry in results), or the user stopped it (it is in the cancel record, issue
+ * #211: a Stop counts at once, without waiting for the backend's payload). This is the settle rule
+ * of the result pane: the active engine keeps showing its loading placeholder until it has
+ * reported itself or the request has settled, so a fast engine answering first no longer makes a
+ * slower active engine read as failed. It reads the started list the backend returned, not the
+ * enabled engines, so an enabled engine that was never started cannot hold a request open (issue
+ * #109). True when there is nothing to wait for. The record defaults to no engine stopped.
  */
-export function allReported(started: string[], results: Record<string, PaneResult>): boolean {
+export function allReported(
+  started: string[],
+  results: Record<string, PaneResult>,
+  cancelled: CancelRecord = NO_CANCEL,
+): boolean {
   for (const e of started) {
-    if (!results[e]) return false;
+    if (!results[e] && !isCancelled(cancelled, e)) return false;
   }
   return true;
 }

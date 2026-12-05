@@ -10,16 +10,39 @@ import { describe, expect, it } from 'vitest';
 // resultPaneSettle.test.ts (no Svelte render harness yet, #78).
 const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
 
+// Issue #211: Clear's abandon steps move into one helper shared with the Stop and history Use, so a
+// rule about Clear reads clearInput's own body together with the bodies of the window functions it
+// calls. Comments are blanked first, so a comment never satisfies a rule.
+const code = src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
+function fnBody(name: string): string {
+  const m = code.match(new RegExp(`\\n  (?:async )?function ${name}\\([^)]*\\)[^{]*\\{[\\s\\S]*?\\n  \\}`));
+  expect(m, `${name}() not found`).not.toBeNull();
+  return m![0];
+}
+function withCallees(name: string): string {
+  const body = fnBody(name);
+  const called = new Set(
+    [...body.matchAll(/\b(\w+)\(/g)]
+      .map((m) => m[1])
+      .filter((n) => n !== name && new RegExp(`\\n  (?:async )?function ${n}\\(`).test(code)),
+  );
+  return [body, ...[...called].map(fnBody)].join('\n');
+}
+
 describe('a restored session never shows a failure for a request of a previous run', () => {
   it('has a run-local marker that starts false, independent of the restored session', () => {
     expect(src).toMatch(/let requestedThisRun = \$state\(false\);/);
   });
   it('doTranslate sets it and Clear resets it', () => {
     expect(src).toMatch(/requested = true;\s*requestedThisRun = true;/);
-    expect(src).toMatch(/requested = false;\s*requestedThisRun = false;/);
+    // Issue #211 rewrites this on purpose: Clear's resets may sit in the abandon helper it calls.
+    const clear = withCallees('clearInput');
+    expect(clear).toMatch(/\brequested = false;/);
+    expect(clear).toMatch(/\brequestedThisRun = false;/);
   });
   it('the pane and the status dots read the run-local marker, not the persisted one', () => {
-    expect(src).toMatch(/statusDots\(allEngines, results, awaiting, requestedThisRun\)/);
+    // Issue #211: the dots also read the cancel record (a fifth argument).
+    expect(src).toMatch(/statusDots\(allEngines, results, awaiting, requestedThisRun(, \w+)?\)/);
     expect(src).toMatch(/paneState\(\{[\s\S]*?requested: requestedThisRun,/);
   });
 });

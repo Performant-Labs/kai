@@ -1,7 +1,8 @@
 // Unicode tokenizer (issue #11 groundwork): splits arbitrary text into tokens with original
-// offsets. No consumer yet: the per-word display that used it was removed when both panes became
-// real textareas (issue #144). It is kept for #18 / #19, which map a textarea's selection to word
-// offsets: the offsets here are UTF-16 code units, the unit of selectionStart / selectionEnd.
+// offsets. The per-word display that used it was removed when both panes became real textareas
+// (issue #144). It is kept for #18 / #19, which map a textarea's selection to word offsets: the
+// offsets here are UTF-16 code units, the unit of selectionStart / selectionEnd. Its consumer today
+// is countText (issues #168, #170 section 2), the panes' character and word counts.
 //
 // Design notes:
 // - Bottom-level segmentation is based on Intl.Segmenter (word granularity) — platform native,
@@ -108,4 +109,28 @@ export function tokenize(text: string): Token[] {
     merged.push(token);
   }
   return merged;
+}
+
+/** A pane's counts (issues #168, #170 section 2). */
+export interface TextCounts {
+  /** Grapheme clusters: an emoji, an astral character, a letter with combining marks or CR LF is one. */
+  characters: number;
+  /** Word tokens of tokenize(): each CJK character is one word; hyphen and apostrophe words are one. */
+  words: number;
+}
+
+/**
+ * The one count helper of both panes (issues #168, #170 section 2), on tokenize's own segmentation
+ * rule, so a word here is exactly a 'word' token there. Linear in the text's length: one grapheme
+ * walk for the characters and one tokenize walk for the words, with no per-token re-segmenting.
+ */
+export function countText(text: string): TextCounts {
+  if (text === '') return { characters: 0, words: 0 };
+  graphemeSegmenter =
+    graphemeSegmenter ?? new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  let characters = 0;
+  for (const _ of graphemeSegmenter.segment(text)) characters += 1;
+  let words = 0;
+  for (const token of tokenize(text)) if (token.kind === 'word') words += 1;
+  return { characters, words };
 }

@@ -160,7 +160,14 @@
     engineOptionLabel,
     resetEdits,
     failureMessage,
+    emptyCancelRecord,
+    markCancelled,
+    isCancelled,
+    isEnabledTranslate,
+    restoreEngine,
+    type CancelRecord,
     type DotState,
+    type PaneEntries,
   } from '../utils/resultPane.ts';
   import {
     emptySession,
@@ -176,8 +183,14 @@
     canUndo,
     canRedo,
     caretAfterRestore,
+    DEFAULT_LIMITS,
     type ChangeKind,
+    type LangPair,
   } from '../utils/sourceHistory.ts';
+  import { countText, type TextCounts } from '../utils/tokenize.ts';
+  import { isStopShortcut } from '../utils/stopShortcut.ts';
+  import { isSelectAllShortcut } from '../utils/selectAllShortcut.ts';
+  import { keepSelectAllOnMouseUp } from '../utils/selectOnFocus.ts';
   import {
     newRequestID,
     requestSettled,
@@ -208,9 +221,11 @@
     autoTranslateDelay,
     commitStillValid,
     createAutoScheduler,
+    type AutoKind,
   } from '../utils/autoTranslate.ts';
   import {
     acceptBack,
+    backMoveText,
     backPair,
     backShownFor,
     buildBackRequest,
@@ -288,9 +303,10 @@
   let requestedThisRun = $state(false);
   let loading = $state(false);
   // The request is still open (issue #109): set by doTranslate(), cleared when the request settles,
-  // i.e. the call has returned and every engine the backend started has reported a translation, a
-  // failure or a cancel (requestSettled), or when the call itself failed. No timer ends it: a slow
-  // engine is waited for until the user cancels. `loading` alone cannot say this because the first
+  // i.e. the call has returned and every engine the backend started has reported a translation or a
+  // failure or was stopped (requestSettled), when the call itself failed, or by the Stop. No timer
+  // ends it (ADR-0001 (#163): no time limit on a translation request): a slow engine is waited for
+  // until the user stops it. `loading` alone cannot say this because the first
   // arriving result clears it; with two engines the fast one would end it and the slower active
   // engine would read as failed until it answered.
   let awaiting = $state(false);
@@ -311,6 +327,23 @@
   // open, so the elapsed time is measured from when this window heard of the engine, never from the
   // backend's clock.
   let nowMs = $state(Date.now());
+  // The engines the user stopped in the current request (issues #129, #211; #170 section 7), kept
+  // apart from `results`: a Stop enters an engine at once, without waiting for the backend's
+  // cancelled payload. The dots, the pane state, the settle rule and the result handler read it. It
+  // lasts until the next request (doTranslate), Clear or a history Use; the Stop keeps it.
+  let cancelRecord = $state<CancelRecord>(emptyCancelRecord());
+  // What a request-wide Stop puts back when no engine of the request had reported yet.
+  type RequestWide = {
+    retrans: BoundRetranslation | null;
+    usedCorrection: AppliedCorrection | null;
+    requested: boolean;
+    requestedThisRun: boolean;
+    requestedTo: string;
+  };
+  // The snapshot doTranslate takes of every pane input it resets (#170 section 7): a Stop gives a
+  // stopped engine its entries back from here, so a cancel keeps the previous result. Not reactive:
+  // only the two Stops and doTranslate read it.
+  let requestSnapshot: (PaneEntries<TranslateResult> & RequestWide) | null = null;
 
   // Write-back of the retained session (issue #81): whenever the text, the results, the requested
   // target or the requested marker change, the whole session is stored again. Clear resets these
@@ -414,9 +447,42 @@
   // The one writer of a change to the source text: records it (the text before it is `input`),
   // then applies it. Both time rules of the history (the typing window here and the shortcut
   // dedupe below) read the same clock, Date.now().
-  function setSource(next: string, kind: ChangeKind) {
-    sourceHistory = recordChange(sourceHistory, input, next, kind, Date.now());
+  // A change that also changes the languages (the swap) passes the pair it replaced, so its undo
+  // step puts the languages back too (#170 section 11).
+  function setSource(next: string, kind: ChangeKind, pair?: LangPair) {
+    sourceHistory = recordChange(
+      sourceHistory,
+      input,
+      next,
+      kind,
+      Date.now(),
+      DEFAULT_LIMITS,
+      pair,
+    );
     input = next;
+    if (kind === 'typing' || kind === 'compose') countRun.schedule(DEFAULT_LIMITS.coalesceMs);
+    else showCounts();
+  }
+
+  // The source pane's count line (issues #168, #170 section 2): characters and words of the text on
+  // screen, from the one count helper (countText). Typing updates it after the same 1 s pause that
+  // ends an undo step, each keystroke restarting the pause, so it never recounts per keystroke; any
+  // other change (Clear, a fill, a swap, Undo and Redo, a paste) updates it at once. The delay is a
+  // display debounce, not a time limit on any request (ADR-0001 (#163)).
+  let sourceCounts = $state<TextCounts>(countText(restored.input));
+  const countRun = createAutoScheduler(() => {
+    sourceCounts = countText(input);
+  });
+  function showCounts() {
+    countRun.cancel();
+    sourceCounts = countText(input);
+  }
+  // A count line's copy, with the numbers grouped (1,234).
+  function countsText(c: TextCounts): string {
+    return t('translate.counts', {
+      characters: c.characters.toLocaleString('en-US'),
+      words: c.words.toLocaleString('en-US'),
+    });
   }
 
   // Puts a text that undo or redo restores into the source textarea itself, before `input` takes it
@@ -437,21 +503,34 @@
   }
 
   // Undo / redo the last step: the restored text goes into the textarea first (showRestored), then
-  // into `input`. With nothing to undo or redo, nothing happens.
+  // into `input`. With nothing to undo or redo, nothing happens. The step of a swap carries the pair
+  // it replaced (#170 section 11): undo puts that pair back in both selects and redo re-applies the
+  // swapped one, persisted like any pair; neither translates, cancels or teaches the variant store.
   function applyUndo() {
-    const step = undoStep(sourceHistory, input);
+    const step = undoStep(sourceHistory, input, { from: fromLang, to: toLang });
     if (!step) return;
     sourceHistory = step.history;
     showRestored(input, step.text);
     input = step.text;
+    showCounts();
+    if (step.pair) applyStepPair(step.pair);
   }
 
   function applyRedo() {
-    const step = redoStep(sourceHistory, input);
+    const step = redoStep(sourceHistory, input, { from: fromLang, to: toLang });
     if (!step) return;
     sourceHistory = step.history;
     showRestored(input, step.text);
     input = step.text;
+    showCounts();
+    if (step.pair) applyStepPair(step.pair);
+  }
+
+  // The pair an undo or redo step brings back: assigned like the swap assigns it, and persisted.
+  function applyStepPair(pair: LangPair) {
+    fromLang = pair.from as TranslateLang;
+    toLang = pair.to as TranslateLang;
+    persistLangs();
   }
 
   // The kind of a user edit of the source textarea, read off its input event: paste, cut, drag and
@@ -493,16 +572,13 @@
     // "Translate as I type" (issue #57): any edit ends the quiet moment a history write waited for, and
     // starts (or restarts) the wait for the next pause. A paste or a drop translates at once.
     commitAuto.cancel();
-    const delay = autoTranslateDelay({
-      enabled: $autoTranslateOn,
-      text: el.value,
-      kind: autoKindOf(inputType, (e as InputEvent).isComposing),
-      hasEngines: activeEngines.length > 0,
-    });
-    if (delay !== null) autoRun.schedule(delay);
+    const delay = autoTranslateAfter(
+      el.value,
+      autoKindOf(inputType, (e as InputEvent).isComposing),
+    );
     // Nothing to translate yet (too short, blank, or an IME word still being composed): a wait left over
     // from earlier typing must not fire on text that is not final. compositionend restarts it.
-    else autoRun.cancel();
+    if (delay === null) autoRun.cancel();
     // A paste or a drop puts text into the source pane: an arrival, like the fill. With "Translate as
     // I type" off it is translated only when it switched the pair; with it on, the automatic
     // translation above already does the whole flow (the switch included).
@@ -513,14 +589,76 @@
 
   // An IME word is final at compositionend: translate after the usual pause from there.
   function onSourceCompositionEnd(e: Event) {
-    const el = e.currentTarget as HTMLTextAreaElement;
+    composing = false;
+    autoTranslateAfter((e.currentTarget as HTMLTextAreaElement).value, 'typing');
+  }
+
+  // The one place an edit of the source text asks "Translate as I type" (issue #57) whether and when
+  // to translate, and schedules it: the textarea's input, compositionend and the use-as-source button
+  // of the back-translation (#133), which is translated as a paste would be. Returns the delay, or
+  // null when this edit translates nothing by itself.
+  function autoTranslateAfter(text: string, kind: AutoKind): number | null {
     const delay = autoTranslateDelay({
       enabled: $autoTranslateOn,
-      text: el.value,
-      kind: 'typing',
+      text,
+      kind,
       hasEngines: activeEngines.length > 0,
     });
     if (delay !== null) autoRun.schedule(delay);
+    return delay;
+  }
+
+  // Select all on focus (#170 section 1), for both text areas, like a browser address bar: focus
+  // selects the whole text, and the mouseup of the click that gave the focus selects it again unless
+  // the user dragged a selection of their own (keepSelectAllOnMouseUp decides). A later click in a
+  // field that has the focus behaves normally. Only a focus that follows a press of the mouse in that
+  // field is a focusing click (pressedEl, set on mousedown, which comes before focus): a field
+  // focused from the keyboard (Tab, Shift+Tab) or by the program still selects all, but the user's
+  // next click in it places the caret. A key press also forgets a pending press.
+  // A field that lost the focus only because the window did (another app came forward) gets it back
+  // when the window is active again; that return is not a click into it, and its selection stays.
+  let focusClickEl: HTMLTextAreaElement | null = null;
+  let pressedEl: HTMLTextAreaElement | null = null;
+  let composing = false;
+  let returningFocus: EventTarget | null = null;
+  function onFieldFocus(e: FocusEvent) {
+    const el = e.currentTarget as HTMLTextAreaElement;
+    if (returningFocus === el) {
+      returningFocus = null;
+      return;
+    }
+    el.select();
+    focusClickEl = pressedEl === el ? el : null;
+    pressedEl = null;
+  }
+  function onFieldMouseDown(e: MouseEvent) {
+    pressedEl = e.currentTarget as HTMLTextAreaElement;
+  }
+  function onWindowFocusOut(e: FocusEvent) {
+    returningFocus = e.relatedTarget === null && !document.hasFocus() ? e.target : null;
+  }
+  function onFieldMouseUp(e: MouseEvent) {
+    const el = e.currentTarget as HTMLTextAreaElement;
+    const keep = keepSelectAllOnMouseUp({
+      focusClick: focusClickEl === el,
+      selectionStart: el.selectionStart,
+      selectionEnd: el.selectionEnd,
+      length: el.value.length,
+      composing,
+    });
+    focusClickEl = null;
+    pressedEl = null;
+    if (keep) el.select();
+  }
+  // Cmd+A (#132): selects all of the source or the result field when the key press is in one of them,
+  // whatever WebKit and the Edit menu do with it. True when it applied. Elsewhere Cmd+A keeps its
+  // normal behaviour. The result textarea is known by its data-field mark (it is not bound: the
+  // result text is never an element the script holds, issue #144).
+  function selectAllIn(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLTextAreaElement)) return false;
+    if (target !== sourceEl && target.dataset.field !== 'result') return false;
+    target.select();
+    return true;
   }
 
   // A native undo or redo of the source textarea (the Edit menu's key equivalent, a context menu)
@@ -571,8 +709,23 @@
   // The window-level undo / redo shortcut. Every match in scope is cancelled, even with nothing
   // left to undo, so the browser's own undo never runs on the source text. While an IME
   // composition is open the key belongs to the IME.
+  // Esc is the request-level Stop (#129), the same handler as the Stop control, and does nothing
+  // while no request is open. Cmd+A selects all of the field it is pressed in (#132). Any key press
+  // also ends the select-all-on-focus click rule: a field focused from the keyboard is not clicked.
   function onWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    focusClickEl = null;
+    pressedEl = null;
+    if (isStopShortcut(e)) {
+      if (!awaiting) return;
+      e.preventDefault();
+      stopRequest();
+      return;
+    }
+    if (isSelectAllShortcut(e)) {
+      if (selectAllIn(e.target)) e.preventDefault();
+      return;
+    }
     if (handleTranslateShortcut(e)) return;
     if (isClearShortcut(e, clearShortcut)) {
       e.preventDefault();
@@ -684,13 +837,16 @@
   const activeEngine = $derived(
     ($lastUsedStore, activeEngineFor(LAST_ENGINE_KEY, defaultEngine, allEngines)),
   );
-  // One dot per enabled translate engine (state = the fan-out's real output: done/pending/failed/
-  // cancelled, design §4 and issue #109; an idle window, nothing requested, shows no failed dots:
-  // issue #81; the request marker is the run-local one, issue #116).
-  const dots = $derived(statusDots(allEngines, results, awaiting, requestedThisRun));
-  // Which of the pane's six states applies (issue #81, and cancelled from issue #109): no-engine /
-  // loading / result / idle / failed / cancelled. The template's chain reads this one value, so a
-  // window that was never asked to translate (idle) can no longer fall into the failed branch.
+  // One dot per enabled translate engine (state = the fan-out's real output: done/pending/failed,
+  // design §4; cancelled for an engine the user stopped in this request, read from the cancel record,
+  // issue #211; an idle window, nothing requested, shows no failed dots: issue #81; the request
+  // marker is the run-local one, issue #116).
+  const dots = $derived(statusDots(allEngines, results, awaiting, requestedThisRun, cancelRecord));
+  // Which of the pane's states applies (issue #81): no-engine / loading / result / idle / failed. The
+  // template's chain reads this one value, so a window that was never asked to translate (idle) can
+  // no longer fall into the failed branch, and a stopped engine (the cancel record, issue #211) shows
+  // its restored result or the idle pane, never loading or failed: a cancel is not a failure
+  // (ADR-0001 (#163)).
   const pane = $derived(
     paneState({
       hasEngines: activeEngines.length > 0,
@@ -698,6 +854,7 @@
       results,
       loading: awaiting,
       requested: requestedThisRun,
+      cancelled: cancelRecord,
     }),
   );
   // The active engine's current result (an engine that has not reported is absent from results → null).
@@ -750,6 +907,9 @@
   }
   // The text the active engine is showing / can show: manual edit ?? engine result ?? empty string.
   const activeDisplay = $derived(edited.get(activeEngine) ?? activeResult?.result ?? '');
+  // The result pane's count line (#168, #170 section 2): the text on screen. It changes only by a
+  // program change (a result landing, an engine switch) or a committed edit, so it counts at once.
+  const resultCounts = $derived(countText(activeDisplay));
   // The active engine's failure, ready to render (issue #96): headline, muted detail and optional
   // action, from the one failureMessage the dot tooltip and the screenshot card also read. Only the
   // failed pane uses it. An engine that sent no payload (it reported nothing) gets the bare generic
@@ -817,6 +977,14 @@
         // A result of another request (an older one that a newer translate or a Clear replaced) is
         // not this window's business.
         if (payload.request_id !== requestId) return;
+        // An engine the user stopped (issue #211): its late payload, a partial chunked result
+        // included, never lands; the Stop already put its previous result back and counted it as
+        // reported. A cancelled payload for an engine the window did not stop itself is recorded
+        // the same way, so a cancel can never land as a failure (ADR-0001 (#163)).
+        if (isCancelled(cancelRecord, payload.engine) || payload.cancelled) {
+          markStopped(payload.engine);
+          return;
+        }
         results = { ...results, [payload.engine]: payload };
         loading = false;
         // The engine told the text is in another language than the pinned source (issue #161) and
@@ -826,10 +994,10 @@
           hintedRequestId = requestId;
           translateIfSwitched(input, Trigger.TriggerDetectedSource, payload.detected_from);
         }
-        // The request settles only when every engine the backend started has reported (result,
-        // failure or cancel): until then the active engine keeps its loading placeholder even if a
-        // faster sibling answered first.
-        if (requestSettled(started, results)) awaiting = false;
+        // The request settles only when every engine the backend started has reported (result or
+        // failure) or was stopped: until then the active engine keeps its loading placeholder even
+        // if a faster sibling answered first.
+        if (requestSettled(started, results, cancelRecord)) awaiting = false;
       }
     });
     // The non-terminal facts of a running engine: its start and, later, its chunk progress. Only
@@ -999,6 +1167,7 @@
       // Nothing waiting may fire on a window that is gone (issue #57).
       autoRun.cancel();
       commitAuto.cancel();
+      countRun.cancel();
     };
   });
 
@@ -1236,8 +1405,9 @@
   // yet the input stays as it is. The existing doTranslate() then clears results and edits and sends
   // the request with the new pair, so requestedTo is set there like for any other request. A swap
   // consumes preferences and never writes them: the pair is persisted, but only a select's own
-  // onchange ever teaches the variant store. The new source text is its own undo step (issue #118):
-  // Undo brings back the old source text and leaves the languages swapped.
+  // onchange ever teaches the variant store. The new source text is its own undo step (issue #118),
+  // and the step carries the pair from before the swap (#170 section 11): Undo brings back the old
+  // source text and the old languages, Redo the swapped ones.
   function swap() {
     // Always a real swap, also while the note of an automatic switch (issue #200) is showing: undoing
     // that switch put the old pair back around the unchanged text, leaving each pane in a language
@@ -1247,10 +1417,11 @@
     // A swap translates the text on screen in the other direction: the correction (made for the
     // language it had) does not go with it.
     correction = null;
+    const before: LangPair = { from: fromLang, to: toLang };
     const { from, to } = pair;
     fromLang = from as TranslateLang;
     toLang = to as TranslateLang;
-    if (activeDisplay !== '') setSource(activeDisplay, 'program');
+    if (activeDisplay !== '') setSource(activeDisplay, 'program', before);
     persistLangs();
     // The swap asks for a translation: the history restore's back-translation hold lifts.
     historyShown = false;
@@ -1271,6 +1442,13 @@
     // A real translation was asked for: the history restore's back-translation hold lifts.
     historyShown = false;
     if (!input.trim() || activeEngines.length === 0) return;
+    // The snapshot a Stop restores from (#170 section 7), taken before anything below resets the
+    // pane. A request that is still open is replaced (ADR-0001 (#163) decision 4): the snapshot is
+    // then what a Stop of that request would have left, so an engine that reported in it keeps its
+    // new entry and one still running keeps the entry from before it.
+    const left = awaiting && requestSnapshot !== null ? stopOutcome(requestSnapshot) : null;
+    requestSnapshot = left ? { ...left.pane, ...left.wide } : { results, edited, ...currentWide() };
+    cancelRecord = emptyCancelRecord();
     loading = true;
     awaiting = true;
     // Something is now being asked for: from here on, no result means failed, not idle (issue #81).
@@ -1315,7 +1493,7 @@
       // EventTranslateResult, and the request settles when each of these has reported (possibly
       // already, when the fast ones answered before the call returned). No engines started: settled.
       started = res?.engines ?? [];
-      if (requestSettled(started, results)) awaiting = false;
+      if (requestSettled(started, results, cancelRecord)) awaiting = false;
       if (started.length === 0) loading = false;
       // A kept context applies to this text too (issue #48).
       if (hasContext(chat)) void runContext('');
@@ -1329,19 +1507,119 @@
     }
   }
 
-  // The Cancel controls (issue #109) only ask the backend to stop. The window's wait ends the way
-  // it ends for any other outcome: each cancelled engine reports one result (cancelled), and the
-  // request settles when all of them have.
+  // The two Stops (issue #129; #170 section 7), on the existing Cancel controls of #109, follow
+  // ADR-0001 (#163): stopping is the user's way to end a request that has no time limit, and a
+  // cancel is never shown as a failure. Each asks the backend to stop through the request id
+  // (CancelTranslate, which writes no History row), and neither waits for its answer: the window
+  // restores and enters the stopped engines in the cancel record at once. One per-engine restore
+  // (restoreEngine) serves both: a stopped engine gets back what it showed before the request, from
+  // the snapshot doTranslate took, and an engine that reported before the Stop keeps what it
+  // reported.
   function reportCancelFailure(e: unknown) {
     console.error(t('log.translateCancelFailed'), e);
   }
-  // Cancel the whole request.
-  function cancelRequest() {
-    CancelTranslate(requestId, '').catch(reportCancelFailure);
+
+  // The request-wide inputs as they are now.
+  function currentWide(): RequestWide {
+    return { retrans, usedCorrection, requested, requestedThisRun, requestedTo };
   }
-  // Cancel one engine of the request; the others keep running.
+  function applyWide(w: RequestWide) {
+    retrans = w.retrans;
+    usedCorrection = w.usedCorrection;
+    requested = w.requested;
+    requestedThisRun = w.requestedThisRun;
+    requestedTo = w.requestedTo;
+  }
+
+  // What a Stop of the whole running request leaves, computed without changing anything: every
+  // engine of the request that has not reported yet (an engine in `started` with no entry in
+  // results, or every enabled translate engine while `started` is still null) gets its entries back
+  // from the snapshot and is stopped; an engine stopped earlier is already restored. The
+  // request-wide inputs come back only when no engine of the request had reported.
+  function stopOutcome(snap: PaneEntries<TranslateResult> & RequestWide) {
+    const engines = started ?? allEngines.filter((e) => isEnabledTranslate(e)).map((e) => e.value);
+    let pane: PaneEntries<TranslateResult> = { results, edited };
+    const stopped: string[] = [];
+    let reported = false;
+    for (const engine of engines) {
+      if (isCancelled(cancelRecord, engine)) continue;
+      if (results[engine]) {
+        reported = true;
+        continue;
+      }
+      pane = restoreEngine(pane, snap, engine);
+      stopped.push(engine);
+    }
+    return { pane, stopped, wide: reported ? currentWide() : snapOf(snap) };
+  }
+  function snapOf(snap: RequestWide): RequestWide {
+    return {
+      retrans: snap.retrans,
+      usedCorrection: snap.usedCorrection,
+      requested: snap.requested,
+      requestedThisRun: snap.requestedThisRun,
+      requestedTo: snap.requestedTo,
+    };
+  }
+
+  // The request-level Stop: the source footer's Cancel and Esc. Does nothing while no request is
+  // open. The wait ends at once (the abandon helper, which also cancels the request at the backend),
+  // and a toast says it was cancelled.
+  function stopRequest() {
+    if (!awaiting) return;
+    if (requestSnapshot !== null) {
+      const out = stopOutcome(requestSnapshot);
+      results = out.pane.results;
+      edited = out.pane.edited;
+      let record = cancelRecord;
+      for (const engine of out.stopped) record = markCancelled(record, engine);
+      cancelRecord = record;
+      applyWide(out.wide);
+    }
+    abandonRequest();
+    showToast(t('translate.cancelled'));
+  }
+
+  // The per-engine Stop, in the active engine's loading pane: that engine gets its previous result
+  // back and is entered in the record; the others keep running. Stopping the last engine still
+  // running settles the request, so the wait ends without waiting for the engine's payload.
   function cancelEngine(engine: string) {
     CancelTranslate(requestId, engine).catch(reportCancelFailure);
+    markStopped(engine);
+  }
+
+  // Enters one engine of the open request in the cancel record, with its previous entries restored
+  // from the snapshot, then re-runs the settle check. Nothing changes for an engine already in it.
+  function markStopped(engine: string) {
+    if (isCancelled(cancelRecord, engine)) return;
+    if (requestSnapshot !== null) {
+      const pane = restoreEngine({ results, edited }, requestSnapshot, engine);
+      results = pane.results;
+      edited = pane.edited;
+    }
+    cancelRecord = markCancelled(cancelRecord, engine);
+    if (requestSettled(started, results, cancelRecord)) {
+      awaiting = false;
+      loading = false;
+    }
+  }
+
+  // Ends the wait for the open request without waiting for it (issue #109): the backend stops it,
+  // so nothing keeps running unseen, and its late events are ignored because they carry an id the
+  // window no longer waits on. A pending automatic translation and its history write go with it.
+  // Shared by the Stop, Clear and a history Use; it leaves the cancel record alone (the Stop keeps
+  // it; Clear and history Use reset it themselves).
+  function abandonRequest() {
+    autoRun.cancel();
+    commitAuto.cancel();
+    autoCommit = null;
+    if (awaiting) CancelTranslate(requestId, '').catch(reportCancelFailure);
+    requestId = '';
+    started = null;
+    progress = {};
+    suggestedFast = false;
+    awaiting = false;
+    loading = false;
   }
 
   let toast = $state('');
@@ -1374,6 +1652,22 @@
   // the same pair, and an effect run that changes nothing never starts a second request.
   let backAsked: { displayed: string; engine: string } | null = null;
   const backShown = $derived(backShownFor(back, activeDisplay, activeEngine));
+  // The text the use-as-source button moves into the From field (#133), or null: no button.
+  const backMove = $derived(backMoveText(back, activeDisplay, activeEngine));
+
+  // Use the back-translation as the source text (#133): exactly the back-translation on screen goes
+  // into the From field as its own undo step, through the one writer (setSource, a program change).
+  // The clipboard and both languages are left alone and nothing is taught. With "Translate as I
+  // type" on it is translated as a pasted text would be; with it off, no request starts. A
+  // correction made for the old text does not apply to the new one.
+  function useBackAsSource() {
+    const text = backMove;
+    if (text === null) return;
+    correction = null;
+    setSource(text, 'program');
+    commitAuto.cancel();
+    autoTranslateAfter(text, 'paste');
+  }
 
   function stopBack() {
     if (backRequestId !== '') CancelTranslate(backRequestId, '').catch(reportCancelFailure);
@@ -1411,7 +1705,6 @@
       displayed: activeDisplay,
       isResult: pane === 'result',
       failed: Boolean(activeResult?.error),
-      cancelled: Boolean(activeResult?.cancelled),
       identity: Boolean(activeResult?.identity),
     });
     const displayed = activeDisplay;
@@ -1462,13 +1755,10 @@
       return;
     }
     const entry = { text, result, from_lang, to_lang, engine };
-    autoRun.cancel();
-    commitAuto.cancel();
-    autoCommit = null;
-    if (awaiting) cancelRequest();
-    requestId = '';
-    started = null;
-    progress = {};
+    abandonRequest();
+    // The restored entry is not part of any request: nothing is stopped and nothing to restore.
+    cancelRecord = emptyCancelRecord();
+    requestSnapshot = null;
     retrans = null;
     correction = null;
     usedCorrection = null;
@@ -1483,8 +1773,6 @@
     requested = hasResult;
     requestedTo = hasResult ? to_lang : '';
     requestedThisRun = false;
-    awaiting = false;
-    loading = false;
     // The pair the two selects can actually hold (a stored value the loaded language list
     // does not offer keeps that side as it is, so a select never points at a missing option);
     // a restore is not a choice, so nothing is taught to the variant store.
@@ -1608,19 +1896,14 @@
 
   // Back to the idle window (issue #81): the four retained fields (text, results, requested target,
   // requested marker) are reset here and the $effect above stores the empty session; there is no
-  // second write to storage. A request that is still open is abandoned (issue #109): the backend
-  // stops it, so nothing keeps running unseen, and its late events are ignored, so they cannot
-  // bring the cleared window back. The cleared text is its own undo step (issue #118): Undo brings
+  // second write to storage. A request that is still open is abandoned (issue #109, abandonRequest):
+  // the backend stops it, so nothing keeps running unseen, and its late events are ignored, so they
+  // cannot bring the cleared window back. The cancel record is forgotten. The cleared text is its own undo step (issue #118): Undo brings
   // the text back, and the result pane stays idle until the user translates again.
   function clearInput() {
-    autoRun.cancel();
-    commitAuto.cancel();
-    autoCommit = null;
-    if (awaiting) cancelRequest();
-    requestId = '';
-    started = null;
-    progress = {};
-    suggestedFast = false;
+    abandonRequest();
+    cancelRecord = emptyCancelRecord();
+    requestSnapshot = null;
     setSource('', 'program');
     correction = null;
     usedCorrection = null;
@@ -1628,16 +1911,16 @@
     requestedTo = '';
     requested = false;
     requestedThisRun = false;
-    awaiting = false;
-    loading = false;
     edited = new Map();
     historyShown = false;
   }
 </script>
 
 <!-- Undo / redo of the source text from the keyboard (issue #118), at window level so it still
-     works when the focus is on a button; shortcutAction decides what is in scope. -->
-<svelte:window onkeydown={onWindowKeydown} />
+     works when the focus is on a button; shortcutAction decides what is in scope. Esc and Cmd+A
+     (issues #129, #132) are in the same chain. focusout tells a field's focus coming back with the
+     window from a click into it (select all on focus, #170 section 1). -->
+<svelte:window onkeydown={onWindowKeydown} onfocusout={onWindowFocusOut} />
 
 <div class="u-surface flex h-screen flex-col" style={rootStyleToStyle($rootStyle)}>
   <main class="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-4">
@@ -1900,8 +2183,12 @@
           class="min-h-0 flex-1 resize-none bg-transparent p-4 text-base leading-relaxed outline-none whitespace-pre-wrap"
           value={input}
           oninput={onSourceInput}
+          oncompositionstart={() => (composing = true)}
           oncompositionend={onSourceCompositionEnd}
           onbeforeinput={onSourceBeforeInput}
+          onfocus={onFieldFocus}
+          onmousedown={onFieldMouseDown}
+          onmouseup={onFieldMouseUp}
           onblur={endTypingRun}
           placeholder={t('translate.placeholder')}></textarea>
         <!-- Footer: Clear, Undo and Redo on the left; Copy, Cancel and Translate on the right. The
@@ -1957,6 +2244,11 @@
                 <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
               </svg>
             </button>
+            <!-- The source text's count line (#168, #170 section 2): characters and words, always
+                 shown (0 · 0 on an empty pane). -->
+            <span class="u-muted whitespace-nowrap text-2xs" data-testid="source-count"
+              >{countsText(sourceCounts)}</span
+            >
           </div>
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
             <button
@@ -1980,12 +2272,13 @@
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
             </button>
-            <!-- Request-level Cancel (issue #109): only while a request is open, left of Translate.
-                 It asks the backend to stop every engine; the wait ends when they have reported. -->
+            <!-- The request-level Stop (issue #109's Cancel, #129): only while a request is open,
+                 left of Translate; Esc does the same. The wait ends at once, every engine that has
+                 not reported gets its previous result back, and a toast says it was cancelled. -->
             {#if awaiting}
               <button
                 class="u-btn u-btn--ghost u-no-drag px-3 py-1.5 text-sm"
-                onclick={cancelRequest}
+                onclick={stopRequest}
               >
                 <span aria-hidden="true">✕</span>
                 {t('translate.cancel')}
@@ -2028,7 +2321,16 @@
       <!-- Right pane: results (issue #9's active-engine pane: engine dropdown + status dots + the active engine's flat result text, #95) -->
       <section class="u-card u-card--panel flex min-w-0 flex-1 flex-col overflow-hidden">
         <div class="u-border-b u-pane-header flex items-center justify-between px-3 py-2">
-          <span class="u-label">{t('translate.result')}</span>
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="u-label">{t('translate.result')}</span>
+            <!-- The shown translation's count line (#168, #170 section 2), with the result text:
+                 the active engine's text on screen, manual edit included. -->
+            {#if pane === 'result'}
+              <span class="u-muted truncate text-2xs" data-testid="result-count"
+                >{countsText(resultCounts)}</span
+              >
+            {/if}
+          </div>
           <div class="flex items-center gap-2">
             {#if activeEngines.length > 0}
               <!-- Result-pane engine dropdown (design §2): controlled display value = the active engine
@@ -2060,10 +2362,10 @@
                   </option>
                 {/each}
               </select>
-              <!-- One status dot per engine (design §4): done/pending/failed/cancelled derived purely
-                 from the fan-out's real output; the active engine's dot gets an accent ring so the
-                 dropdown's selection is visible at a glance. A cancelled engine is a hollow muted
-                 ring, neither filled nor red (issue #109). An idle window (nothing requested, issue
+              <!-- One status dot per engine (design §4): done/pending/failed derived purely from the
+                 fan-out's real output; the active engine's dot gets an accent ring so the
+                 dropdown's selection is visible at a glance. An engine the user stopped (the cancel
+                 record, issue #211) is a hollow muted ring, neither filled nor red (issue #109). An idle window (nothing requested, issue
                  #81) has nothing to report: no fill, and the label is the engine name alone. -->
               <div class="flex items-center gap-1">
                 {#each activeEngines as e (e.value)}
@@ -2144,8 +2446,8 @@
           </div>
         {/if}
         <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <!-- One value decides the pane (paneState, issue #81): no-engine, loading, result, cancelled (issue #109),
-             failed, or idle (nothing requested yet, or just cleared), which has no branch below and stays
+          <!-- One value decides the pane (paneState, issue #81): no-engine, loading, result, failed,
+             or idle (nothing requested yet, or just cleared), which has no branch below and stays
              blank on purpose. This body adds no padding of its own (issue #95): as in the source
              pane, each branch owns its inset, so a line of result text lines up with a line of
              source text. -->
@@ -2181,7 +2483,8 @@
                 {/if}
               </p>
               <div class="kai-loading-bar" aria-hidden="true"></div>
-              <!-- Cancels only this engine; the others keep running and their dots keep updating. -->
+              <!-- The per-engine Stop (#129): stops only this engine, which gets its previous result
+                   back at once; the others keep running and their dots keep updating. -->
               <div>
                 <button
                   class="u-btn u-btn--ghost u-no-drag px-2 py-1 text-xs"
@@ -2202,8 +2505,8 @@
                on leaving the textarea); displayed text = edited ?? result. On engine switch edited
                is discarded wholesale and the new engine starts from its own result. The
                activeResult check is redundant at runtime (a result for the active engine implies
-               it); it only narrows the type for the markup below. The detected-source, phonetic,
-               cancelled and identity notes are small muted lines above the text: whichever comes
+               it); it only narrows the type for the markup below. The detected-source, phonetic
+               and identity notes are small muted lines above the text: whichever comes
                first adds the top inset (first:pt-4), the text below brings its own p-4. -->
             {#if cueShown}
               <!-- The source and target were switched automatically (issue #200): says so, once, in
@@ -2228,11 +2531,6 @@
             {#if activeResult.phonetic}
               <span class="u-muted px-4 text-xs first:pt-4">{activeResult.phonetic}</span>
             {/if}
-            {#if activeResult.cancelled}
-              <!-- Cancelled with the parts already translated (the chunked translation, #84,
-                 produces this): they stay on screen, marked. -->
-              <span class="u-muted px-4 text-2xs first:pt-4">{t('translate.cancelled')}</span>
-            {/if}
             {#if activeResult.identity}
               <!-- Same language on both sides (issue #80): the result is the source text, not a
                   translation; say so. Display only, never changes either select. -->
@@ -2249,9 +2547,15 @@
               </p>
             {/if}
             <textarea
+              data-field="result"
               class="min-h-0 flex-1 resize-none bg-transparent p-4 text-base leading-relaxed outline-none whitespace-pre-wrap"
               value={activeDisplay}
               onchange={(ev) => setEdited(activeEngine, ev.currentTarget.value)}
+              oncompositionstart={() => (composing = true)}
+              oncompositionend={() => (composing = false)}
+              onfocus={onFieldFocus}
+              onmousedown={onFieldMouseDown}
+              onmouseup={onFieldMouseUp}
               placeholder={t('translate.noResult')}></textarea>
             {#if backShown}
               <!-- The result translated back into the source language (issue #56), under the
@@ -2288,6 +2592,33 @@
                       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                     </svg>
                   </button>
+                  {#if backMove !== null}
+                    <!-- Use the back-translation as the source text (#133), beside Copy-back: it
+                         puts exactly this text into the From field. Glyph: Lucide "arrow-left-to-line"
+                         (ISC), inline like the others. -->
+                    <button
+                      class="u-icon-btn u-no-drag"
+                      onclick={useBackAsSource}
+                      aria-label={t('translate.useBack')}
+                      title={t('translate.useBack')}
+                      data-testid="back-translation-use"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M3 19V5" />
+                        <path d="m13 6-6 6 6 6" />
+                        <path d="M7 12h14" />
+                      </svg>
+                    </button>
+                  {/if}
                 </div>
                 <p class="whitespace-pre-wrap text-sm leading-relaxed">{backShown.text}</p>
               </div>
@@ -2299,13 +2630,6 @@
                 {t('translate.backWorking')}
               </p>
             {/if}
-          {:else if pane === 'cancelled'}
-            <!-- The user cancelled the active engine and it produced nothing (issue #109): muted
-               text, never the failure copy or the danger colour. There is no retry button either:
-               pressing Translate again re-runs the whole fan-out. -->
-            <div class="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
-              <span class="u-muted text-sm">{t('translate.cancelled')}</span>
-            </div>
           {:else if pane === 'failed'}
             <!-- A translation was requested and the active engine failed (a failure payload, or no
                report at all) or returned an empty result: failed state (design §5). No

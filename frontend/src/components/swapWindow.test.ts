@@ -35,8 +35,10 @@ describe('translate window swap', () => {
     expect(swap()).not.toContain('TRANSLATE_LANG.ZH');
   });
 
+  // Issue #211 (#170 section 11) loosens this on purpose: the swap's program step may carry the pair
+  // from before the swap as a third argument, so undo can restore the languages too.
   it('moves the displayed result text into the input', () => {
-    expect(swap()).toMatch(/setSource\(\s*activeDisplay\s*,\s*'program'\s*\)/);
+    expect(swap()).toMatch(/setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/);
   });
 
   it('triggers the reverse translation through the existing doTranslate', () => {
@@ -59,7 +61,7 @@ describe('translate window swap', () => {
 
   it('moves the result into the input only when there is text on screen', () => {
     expect(swap()).toMatch(
-      /if\s*\(\s*activeDisplay\s*!==\s*''\s*\)\s*setSource\(\s*activeDisplay\s*,\s*'program'\s*\)/,
+      /if\s*\(\s*activeDisplay\s*!==\s*''\s*\)\s*setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/,
     );
   });
 

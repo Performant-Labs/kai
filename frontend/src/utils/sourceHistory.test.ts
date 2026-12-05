@@ -24,6 +24,9 @@ import {
 } from './sourceHistory.ts';
 
 const T0 = 1_000_000; // an arbitrary non-zero clock origin
+// Language pairs for the swap steps (issue #211, #170 section 11).
+const EN_ES = { from: 'en', to: 'es' };
+const ES_EN = { from: 'es', to: 'en' };
 
 /** Sum of the lengths of every undo and redo entry: what `chars` must always equal. */
 const heldChars = (h: SourceHistory) => [...h.undo, ...h.redo].reduce((n, s) => n + s.length, 0);
@@ -295,9 +298,21 @@ describe('undo after Clear and after swap (Decision G)', () => {
     expect(r.text).toBe('');
   });
 
-  it('undo after a swap returns the source text from before the swap', () => {
-    const h = record(emptyHistory(), 'Good morning', 'Buenos días', 'program', T0);
-    expect(undo(h, 'Buenos días')!.text).toBe('Good morning');
+  // Issue #211 (#170 section 11), rewriting #118's text-only swap undo on purpose: a swap step
+  // carries the pair from before the swap, and undo gives both back.
+  it('undo after a swap returns the source text and the language pair from before the swap', () => {
+    const h = record(
+      emptyHistory(),
+      'Good morning',
+      'Buenos días',
+      'program',
+      T0,
+      DEFAULT_LIMITS,
+      EN_ES,
+    );
+    const u = undo(h, 'Buenos días', ES_EN)!;
+    expect(u.text).toBe('Good morning');
+    expect(u.pair).toEqual(EN_ES);
   });
 
   it('undo after a hotkey fill returns the earlier text', () => {
@@ -464,8 +479,19 @@ describe('caretAfterRestore (issue #144, Decision D)', () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed % n;
     };
-    const alphabet = ['a', 'b', ' ', '\n', '你', '\u{1F600}', '\u{1F601}', '\u{10600}', '\u{1F400}'];
-    const word = () => Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join('');
+    const alphabet = [
+      'a',
+      'b',
+      ' ',
+      '\n',
+      '你',
+      '\u{1F600}',
+      '\u{1F601}',
+      '\u{10600}',
+      '\u{1F400}',
+    ];
+    const word = () =>
+      Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join('');
     const isHigh = (u: number) => u >= 0xd800 && u <= 0xdbff;
     const isLow = (u: number) => u >= 0xdc00 && u <= 0xdfff;
     for (let i = 0; i < 2000; i++) {
@@ -477,8 +503,73 @@ describe('caretAfterRestore (issue #144, Decision D)', () => {
       expect(Number.isInteger(c), at).toBe(true);
       expect(c, at).toBeGreaterThanOrEqual(0);
       expect(c, at).toBeLessThanOrEqual(restored.length);
-      const split = c > 0 && c < restored.length && isHigh(restored.charCodeAt(c - 1)) && isLow(restored.charCodeAt(c));
+      const split =
+        c > 0 &&
+        c < restored.length &&
+        isHigh(restored.charCodeAt(c - 1)) &&
+        isLow(restored.charCodeAt(c));
       expect(split, at).toBe(false);
     }
+  });
+});
+
+// Issue #211 (#170 section 11): undo after a swap restores the languages as well. A step can carry
+// an optional language pair: swap() records its new source text as a program step with the pair
+// that was in force before it (record's optional last argument). Undo and redo take the pair on
+// screen now (their optional last argument) and give back the pair to apply, `pair`, only when the
+// step they walk carries one; the window then applies it and persists it through persistLangs.
+// No pair is ever invented for a step that had none, so undoing typing never touches the languages.
+// The undo and redo stacks stay lists of texts (heldChars above reads them), and the caps are
+// unchanged. Contract:
+//   record(h, prev, next, kind, now, limits?, pair?)   pair = the pair before the change
+//   undo(h, current, currentPair?) / redo(h, current, currentPair?) -> { history, text, pair? }
+describe('a swap step carries the language pair (#170 section 11)', () => {
+  const noPair = (r: { pair?: unknown } | null) => r?.pair ?? null;
+
+  it('redo after undoing a swap re-applies the swapped pair, and undo again restores the earlier one', () => {
+    const h = record(
+      emptyHistory(),
+      'Good morning',
+      'Buenos días',
+      'program',
+      T0,
+      DEFAULT_LIMITS,
+      EN_ES,
+    );
+    const u = undo(h, 'Buenos días', ES_EN)!;
+    expect(u.pair).toEqual(EN_ES);
+    const r = redo(u.history, u.text, EN_ES)!;
+    expect(r.text).toBe('Buenos días');
+    expect(r.pair).toEqual(ES_EN);
+    const again = undo(r.history, r.text, ES_EN)!;
+    expect(again.text).toBe('Good morning');
+    expect(again.pair).toEqual(EN_ES);
+  });
+
+  it('each step keeps its own pair through a mixed history; a step without one never gives one back', () => {
+    let h = record(emptyHistory(), '', 'Good morning', 'typing', T0);
+    h = record(h, 'Good morning', 'Buenos días', 'program', T0 + 5000, DEFAULT_LIMITS, EN_ES);
+    h = record(h, 'Buenos días', 'Buenos días, amigo', 'typing', T0 + 10_000);
+    h = record(h, 'Buenos días, amigo', '', 'program', T0 + 15_000); // Clear: a program step, no pair
+    const u1 = undo(h, '', ES_EN)!;
+    expect(u1.text).toBe('Buenos días, amigo');
+    expect(noPair(u1)).toBeNull();
+    const u2 = undo(u1.history, u1.text, ES_EN)!;
+    expect(u2.text).toBe('Buenos días');
+    expect(noPair(u2)).toBeNull();
+    const u3 = undo(u2.history, u2.text, ES_EN)!;
+    expect(u3.text).toBe('Good morning');
+    expect(u3.pair).toEqual(EN_ES);
+    const u4 = undo(u3.history, u3.text, EN_ES)!;
+    expect(u4.text).toBe('');
+    expect(noPair(u4)).toBeNull();
+    // Forward again: only the swap step brings a pair.
+    const r1 = redo(u4.history, u4.text, EN_ES)!;
+    expect(noPair(r1)).toBeNull();
+    const r2 = redo(r1.history, r1.text, EN_ES)!;
+    expect(r2.text).toBe('Buenos días');
+    expect(r2.pair).toEqual(ES_EN);
+    const r3 = redo(r2.history, r2.text, ES_EN)!;
+    expect(noPair(r3)).toBeNull();
   });
 });

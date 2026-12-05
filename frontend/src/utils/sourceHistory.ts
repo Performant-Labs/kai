@@ -26,6 +26,13 @@
 //   no result on screen, a fill with the same text), and keeps redo.
 // Any recorded change clears redo.
 //
+// Language pairs (issue #211, #170 section 11). A step can carry the language pair that was in force
+// before it: the swap records its new source text with the pair it replaced. Undo and redo are told
+// the pair on screen now and give back the pair to apply only when the step they walk carries one,
+// so undoing typing never touches the languages. The pairs sit in their own lists beside the texts,
+// index for index (null where a step has none): the texts stay plain strings and the caps count
+// only them.
+//
 // Caps. At most maxSteps undo steps and at most maxChars characters in the two stacks together; the
 // oldest undo entries are dropped first, but the newest one is always kept, so Clear of a document
 // larger than the cap can still be undone. The caps apply when a change is recorded. Undo and redo
@@ -59,12 +66,25 @@ export const DEFAULT_LIMITS: HistoryLimits = {
   coalesceMs: 1000,
 };
 
+/** A from/to language pair, as the window's two dropdowns hold it. */
+export interface LangPair {
+  readonly from: string;
+  readonly to: string;
+}
+
 /** The history of the source text. Never mutated: every function returns a new value. */
 export interface SourceHistory {
   /** The text before each recorded step, oldest first; undo takes the last one. */
   readonly undo: readonly string[];
   /** The texts undone, most recent last; redo takes the last one. Any new record clears it. */
   readonly redo: readonly string[];
+  /**
+   * The language pair before each undo step, index for index with `undo`; null for a step that
+   * changed no languages (issue #211). Absent is the same as all null.
+   */
+  readonly undoPairs?: readonly (LangPair | null)[];
+  /** The pair redo re-applies, index for index with `redo`; null where the step had none. */
+  readonly redoPairs?: readonly (LangPair | null)[];
   /** The total length of the undo and redo entries. */
   readonly chars: number;
   /** The time of the last typing or compose record while a run is open; null when none is. */
@@ -83,12 +103,25 @@ function lengthOf(texts: readonly string[]): number {
   return n;
 }
 
+// The pair list of a history side, filled out with null to `length` (a history built before pairs
+// existed, or by hand, has none).
+function pairsOf(
+  pairs: readonly (LangPair | null)[] | undefined,
+  length: number,
+): (LangPair | null)[] {
+  const out: (LangPair | null)[] = [];
+  for (let i = 0; i < length; i++) out.push(pairs?.[i] ?? null);
+  return out;
+}
+
 // The history after a push onto undo, with the caps applied: the oldest undo entry is dropped
 // while there are more than maxSteps entries, or while more than maxChars characters are held and
 // more than one entry is left (the newest entry is always kept). Redo is empty: the record that
-// pushed has just cleared it. `undo` is the caller's new array; it is sliced, never changed.
+// pushed has just cleared it. `undo` and `undoPairs` are the caller's new arrays, index for index;
+// they are sliced, never changed.
 function pushed(
   undo: string[],
+  undoPairs: (LangPair | null)[],
   chars: number,
   typingAt: number | null,
   limits: HistoryLimits,
@@ -102,7 +135,14 @@ function pushed(
     held -= undo[drop].length;
     drop += 1;
   }
-  return { undo: drop > 0 ? undo.slice(drop) : undo, redo: [], chars: held, typingAt };
+  return {
+    undo: drop > 0 ? undo.slice(drop) : undo,
+    redo: [],
+    undoPairs: drop > 0 ? undoPairs.slice(drop) : undoPairs,
+    redoPairs: [],
+    chars: held,
+    typingAt,
+  };
 }
 
 /**
@@ -123,6 +163,8 @@ function pushed(
  * @param kind what made the change
  * @param now the caller's clock, in ms (only differences are used)
  * @param limits the caps and the typing window; DEFAULT_LIMITS when omitted
+ * @param pair the language pair before the change, for a change that also changed the languages
+ *   (the swap, issue #211); undo gives it back. Omitted for every other change.
  */
 export function record(
   h: SourceHistory,
@@ -131,18 +173,26 @@ export function record(
   kind: ChangeKind,
   now: number,
   limits: HistoryLimits = DEFAULT_LIMITS,
+  pair?: LangPair,
 ): SourceHistory {
   if (prev === next) return h;
   // A real change clears redo, so the redo entries no longer count.
   const chars = h.chars - lengthOf(h.redo);
+  const undoPairs = pairsOf(h.undoPairs, h.undo.length);
   if (kind === 'typing' || kind === 'compose') {
     const at = h.typingAt;
     if (at !== null && (kind === 'compose' || now - at < limits.coalesceMs)) {
-      return { undo: h.undo, redo: [], chars, typingAt: now };
+      return { undo: h.undo, redo: [], undoPairs, redoPairs: [], chars, typingAt: now };
     }
-    return pushed([...h.undo, prev], chars + prev.length, now, limits);
+    return pushed(
+      [...h.undo, prev],
+      [...undoPairs, pair ?? null],
+      chars + prev.length,
+      now,
+      limits,
+    );
   }
-  return pushed([...h.undo, prev], chars + prev.length, null, limits);
+  return pushed([...h.undo, prev], [...undoPairs, pair ?? null], chars + prev.length, null, limits);
 }
 
 /** Ends the typing run (the textarea lost focus): the next typing record starts a new step. */
@@ -150,54 +200,97 @@ export function breakTyping(h: SourceHistory): SourceHistory {
   return h.typingAt === null ? h : { ...h, typingAt: null };
 }
 
+/** What undo and redo return: the text to show and, for a step that carries one, the pair to apply. */
+export interface StepResult {
+  history: SourceHistory;
+  text: string;
+  /** The language pair to apply (issue #211); present only when the step walked carries one. */
+  pair?: LangPair;
+}
+
+// A side of the history: its texts and, index for index, their pairs.
+type Side = [string[], (LangPair | null)[]];
+interface Walk {
+  from: Side;
+  to: Side;
+  chars: number;
+  text: string;
+  pair: LangPair | null;
+}
+
+// One walk from side `from` to side `to` (undo or redo): the last entry of `from` is the text to
+// show, and `current` goes onto `to`. A step that carries a pair gives it back, and the pair on
+// screen now (`currentPair`) goes onto `to` with `current`, so walking back re-applies it.
+function walk(
+  fromTexts: readonly string[],
+  fromPairs: readonly (LangPair | null)[] | undefined,
+  toTexts: readonly string[],
+  toPairs: readonly (LangPair | null)[] | undefined,
+  chars: number,
+  current: string,
+  currentPair: LangPair | undefined,
+): Walk | null {
+  const last = fromTexts.length - 1;
+  if (last < 0) return null;
+  const text = fromTexts[last];
+  const pairs = pairsOf(fromPairs, fromTexts.length);
+  const pair = pairs[last];
+  return {
+    from: [fromTexts.slice(0, last), pairs.slice(0, last)],
+    to: [
+      [...toTexts, current],
+      [...pairsOf(toPairs, toTexts.length), pair && currentPair ? currentPair : null],
+    ],
+    chars: chars - text.length + current.length,
+    text,
+    pair,
+  };
+}
+
 /**
  * Undoes the last step: returns the text to show (the last undo entry) and the history with that
  * entry taken off undo and `current` put on redo, the typing run ended. null when there is nothing
- * to undo.
+ * to undo. A step recorded with a pair (the swap) also returns that pair; `currentPair` is then
+ * kept for redo, which re-applies it.
  *
  * @param current the text on screen now; redo brings it back
+ * @param currentPair the language pair on screen now
  */
-export function undo(
-  h: SourceHistory,
-  current: string,
-): { history: SourceHistory; text: string } | null {
-  const last = h.undo.length - 1;
-  if (last < 0) return null;
-  const text = h.undo[last];
-  return {
-    history: {
-      undo: h.undo.slice(0, last),
-      redo: [...h.redo, current],
-      chars: h.chars - text.length + current.length,
-      typingAt: null,
-    },
-    text,
+export function undo(h: SourceHistory, current: string, currentPair?: LangPair): StepResult | null {
+  const w = walk(h.undo, h.undoPairs, h.redo, h.redoPairs, h.chars, current, currentPair);
+  if (!w) return null;
+  const history: SourceHistory = {
+    undo: w.from[0],
+    redo: w.to[0],
+    undoPairs: w.from[1],
+    redoPairs: w.to[1],
+    chars: w.chars,
+    typingAt: null,
   };
+  return w.pair ? { history, text: w.text, pair: w.pair } : { history, text: w.text };
 }
 
 /**
  * Redoes the last undone step, the mirror of undo: returns the text to show (the last redo entry)
  * and the history with that entry taken off redo and `current` put back on undo, the typing run
- * ended. null when there is nothing to redo.
+ * ended. null when there is nothing to redo. A step that carries a pair returns the pair that was
+ * on screen at its undo, and keeps `currentPair` for the next undo.
  *
  * @param current the text on screen now; undo brings it back
+ * @param currentPair the language pair on screen now
  */
-export function redo(
-  h: SourceHistory,
-  current: string,
-): { history: SourceHistory; text: string } | null {
-  const last = h.redo.length - 1;
-  if (last < 0) return null;
-  const text = h.redo[last];
-  return {
-    history: {
-      undo: [...h.undo, current],
-      redo: h.redo.slice(0, last),
-      chars: h.chars - text.length + current.length,
-      typingAt: null,
-    },
-    text,
+export function redo(h: SourceHistory, current: string, currentPair?: LangPair): StepResult | null {
+  const w = walk(h.redo, h.redoPairs, h.undo, h.undoPairs, h.chars, current, currentPair);
+  if (!w) return null;
+  const history: SourceHistory = {
+    undo: w.to[0],
+    redo: w.from[0],
+    undoPairs: w.to[1],
+    redoPairs: w.from[1],
+    chars: w.chars,
+    typingAt: null,
   };
+  return w.pair ? { history, text: w.text, pair: w.pair } : { history, text: w.text };
 }
 
 // Whether offset `at` of `text` falls between the two halves of a surrogate pair: a high surrogate

@@ -185,7 +185,8 @@ describe('one writer: setSource (criterion 5)', () => {
 
   it('swap goes through setSource before translating', () => {
     const b = fnBody('swap');
-    const at = b.search(/setSource\(\s*activeDisplay\s*,\s*'program'\s*\)/);
+    // #170 section 11: the swap's step carries the pair from before, as a third argument.
+    const at = b.search(/setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/);
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeLessThan(b.indexOf('doTranslate()'));
     expect(b).not.toMatch(/\binput\s*=(?!=)/);
@@ -369,25 +370,33 @@ describe('keyboard shortcuts (criterion 7, Decision B)', () => {
 
   it('no per-element keydown handler duplicates the shortcut', () => {
     expect(sourceTextarea()).not.toMatch(/onkeydown/);
+    // Issue #211: Cmd+A and Esc go in the window chain too, never on either textarea.
+    expect(resultTextarea()).not.toBe('');
+    expect(resultTextarea()).not.toMatch(/onkeydown/);
   });
 });
 
+// Issue #211 (#170 section 11) rewrites this on purpose: undo and redo of a swap step now put the
+// pair back and persist it through persistLangs (pinned by behaviour in mountedTextAreas.test.ts),
+// so assigning the languages and calling persistLangs are no longer forbidden here. What stays
+// forbidden: translating, cancelling, touching the results, and teaching the variant store.
 describe('undo never translates and never cancels (criterion 6, Decision F)', () => {
   for (const name of ['applyUndo', 'applyRedo']) {
-    it(`${name} only restores the text`, () => {
+    it(`${name} restores the text (and a swap step's pair) and nothing else`, () => {
       const b = fnBody(name);
       for (const bad of [
         /doTranslate/,
         /TranslateMulti/,
-        /cancelRequest/,
+        /stopRequest|abandonRequest/,
         /CancelTranslate/,
-        /persistLangs/,
+        /learnLangVariant/,
+        /LearnLangVariant/,
+        /learnFromSelection/,
+        /onLangPicked/,
       ]) {
         expect(b, `${name} must not call ${bad.source}`).not.toMatch(bad);
       }
-      for (const bad of [/\bresults\s*=(?!=)/, /\bfromLang\s*=(?!=)/, /\btoLang\s*=(?!=)/]) {
-        expect(b, `${name} must not assign ${bad.source}`).not.toMatch(bad);
-      }
+      expect(b, `${name} must not assign results`).not.toMatch(/\bresults\s*=(?!=)/);
     });
   }
 

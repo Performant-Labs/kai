@@ -106,6 +106,20 @@ export function backShownFor(
   return b !== null && b.forResult === displayed && b.forEngine === engine ? b : null;
 }
 
+/**
+ * The text the use-as-source button moves into the From field (issue #211, #133): exactly the
+ * back-translation on screen for this displayed text and engine, or null when there is none to show
+ * (not asked yet, still working, failed, empty or stale), which is when the button is absent.
+ */
+export function backMoveText(
+  b: BoundBack | null,
+  displayed: string,
+  engine: string,
+): string | null {
+  const shown = backShownFor(b, displayed, engine);
+  return shown === null || shown.text === '' ? null : shown.text;
+}
+
 /** Whether a request is due: nothing is shown yet for this displayed text and engine. */
 export function needsBack(b: BoundBack | null, displayed: string, engine: string): boolean {
   return backShownFor(b, displayed, engine) === null;

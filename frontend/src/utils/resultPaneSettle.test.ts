@@ -16,6 +16,8 @@ import {
   type PaneEngine,
   type PaneResult,
 } from './resultPane.ts';
+import * as pane from './resultPane.ts';
+import { requestSettled } from './translateProgress.ts';
 
 const eng = (value: string, over: Partial<PaneEngine> = {}): PaneEngine => ({
   id: 1,
@@ -42,9 +44,9 @@ describe('allReported (every started engine has reported)', () => {
     };
     expect(allReported(started, results)).toBe(true);
   });
-  it('counts a failure payload (no result text) and a cancelled payload as reported', () => {
+  it('counts a failure payload (no result text) as reported', () => {
     const results: Record<string, PaneResult> = {
-      google: { engine: 'google', result: '', cancelled: true },
+      google: { engine: 'google', result: 'hi' },
       apple: { engine: 'apple', result: '', error: 'Unable to Translate' },
     };
     expect(allReported(started, results)).toBe(true);
@@ -56,6 +58,43 @@ describe('allReported (every started engine has reported)', () => {
   it('is false for nothing reported and true when there is nothing to wait for', () => {
     expect(allReported(started, {})).toBe(false);
     expect(allReported([], {})).toBe(true);
+  });
+});
+
+// Issue #211 (#129, #170 section 7), rewriting #109's "a cancelled payload counts as reported" on
+// purpose: a stop is recorded per request apart from `results` (the cancel record, see
+// resultPane.test.ts), and the settle rule reads that record. A stopped engine counts as reported
+// the moment the user stops it, without waiting for the backend's payload (which, when it comes,
+// updates only the record), so stopping the last running engine ends the wait. The record argument
+// defaults to "no engine stopped", so every two-argument caller keeps its meaning.
+describe('the settle rule reads the cancel record (#129, #170 section 7)', () => {
+  const need = (name: string) => {
+    const f = (pane as Record<string, unknown>)[name];
+    expect(typeof f, `utils/resultPane.ts must export ${name}()`).toBe('function');
+    return f as (...args: any[]) => any;
+  };
+  const record = (...engines: string[]) =>
+    engines.reduce((r, e) => need('markCancelled')(r, e), need('emptyCancelRecord')());
+  const started = ['apple', 'google'];
+  const googleDone: Record<string, PaneResult> = { google: { engine: 'google', result: 'hi' } };
+
+  it('allReported: a stopped engine counts as reported, with no entry in results', () => {
+    expect(allReported(started, googleDone, record('apple'))).toBe(true);
+  });
+  it('allReported: an engine that was neither stopped nor reported still holds the request open', () => {
+    expect(allReported(started, {}, record('apple'))).toBe(false);
+  });
+  it('requestSettled: stopping the last running engine settles the request', () => {
+    expect(requestSettled(started, googleDone, record('apple'))).toBe(true);
+    expect(requestSettled(started, {}, record('apple', 'google'))).toBe(true);
+  });
+  it('requestSettled: nothing is settled while the backend call is still pending, whatever was stopped', () => {
+    expect(requestSettled(null, {}, record('apple', 'google'))).toBe(false);
+  });
+  it('the record defaults to "no engine stopped" for the existing two-argument callers', () => {
+    expect(allReported(started, googleDone)).toBe(false);
+    expect(requestSettled(started, googleDone)).toBe(false);
+    expect(allReported(started, googleDone, need('emptyCancelRecord')())).toBe(false);
   });
 });
 
