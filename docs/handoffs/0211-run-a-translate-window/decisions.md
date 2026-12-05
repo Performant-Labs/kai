@@ -44,3 +44,9 @@ Rigor/arch gate: BLOCKED, overridden by André Angelantoni: Run A hit the three-
 - **Assumed:** F's reading of the three pins is right: each forbade something the brief requires (#170 section 11, "Select-all-on-focus uses onfocus/onmouseup", #133's second button). I kept the intent of #144's rule (focusing never swaps the view) rather than deleting the pins.
 - **Hedged:** the window-return focus guard has no automated test and svelte-check cannot run (TypeScript 7), so `tsc` stands in. Both go to U for a live check, together with the #132 highlight.
 - **Evidence:** reproduced F's 3 failures, ran the full suite after the repairs, mutated `isStopShortcut` (2 tests failed) and the swap's pair argument (the mounted undo test failed), restored both with `git checkout`. Handoff: `docs/handoffs/0211-run-a-translate-window/handoff-T-green.md`.
+
+## A, anti-duplication gate (Phase 8): 2026-12-04
+- **Decided:** PASS. F extended every object the brief named (`resultPane.ts`, `translateProgress.ts`, `tokenize.ts`, `sourceHistory.ts`, `backTranslation.ts`, the existing Cancel controls, source footer and result header) and folded the three repeated abandon sequences and the paste path's delay call into one helper each. The three new util modules are the ones the brief asks for. No forbidden file was touched.
+- **Assumed:** with no `survey.md`, the brief's "Scope and decisions" section stands as the Reuse map.
+- **Hedged:** two warns only (a repeated lazy-init line in `tokenize.ts`, and the small `snapOf` copy in the window). Neither is worth a rework round.
+- **Evidence:** read the full diff of `TranslateWindow.svelte` and every changed util, checked `git diff --name-only` against the brief's forbidden list, and grepped for leftover `cancelRequest` callers and a second grapheme segmenter. Handoff: `docs/handoffs/0211-run-a-translate-window/handoff-A-dup.md`.
