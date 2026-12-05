@@ -74,3 +74,9 @@
   - Targeted `-v` run: T1-T9 PASS.
   - gofmt clean, darwin vet ok, Windows cross-vet ok.
   - Mutation M1 (ignore the count) fails T3. Mutation M2 (stale returns nil) fails T2 and T3.
+
+## A (Phase 7, anti-duplication gate, 2026-12-04): PASS
+- **Decided:** F extended `ExecKeyController` (four nil-means-real seam fields), `doublecopy.Pasteboard.ChangeCount`, the `CopySelection` -> `EventCopyKeyFailed` path and the logs.json keys. It built no parallel path, so the verdict is PASS. The handoff is docs/handoffs/0215-run-e-macos-behaviour/handoff-A-dup.md.
+- **Assumed:** a second poll function that falls back to the first is acceptable, because round-2 warn 3 recommended "a single successor" and the two share constants.
+- **Hedged:** three warns remain (two pollers in one package, a `NewPlatformSource(nil)` call per poll tick, and the retargeted own-copy pin). None blocks.
+- **Evidence:** the diff `8e1027f..4b1b87e` was read for `controller.go`, `copy_darwin.go`, `copy_other.go`, the manager test and the logs.json files. `main.go` and `internal/doublecopy` have no changes.
