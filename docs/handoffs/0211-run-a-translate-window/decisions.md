@@ -56,3 +56,9 @@ Rigor/arch gate: BLOCKED, overridden by André Angelantoni: Run A hit the three-
 - **Assumed:** S's probe tests express the intended behavior (they match the brief's single abandon helper and ADR-0001); I adapted them to the file's helpers rather than copying them verbatim.
 - **Hedged:** the Clear-while-running mounted test S called optional is not added; Clear stays guarded by the source regex (M28). The focus guard and the Cmd+A highlight stay hand checks.
 - **Evidence:** the mutation table in `handoff-T-green.md` (round 2 section), run on a `mktemp -d` copy of `frontend/`.
+
+## A, anti-duplication gate (Phase 8, round 2): 2026-12-04
+- **Decided:** PASS. The rework after S was test-only (`mountedStop.test.ts`, `mountedTextAreas.test.ts`, `sourceUndo.test.ts`); no production file differs from the first A-dup PASS (3297dbb), so the extension-not-parallel-path result stands.
+- **Assumed:** no survey.md; the brief's scope section is the Reuse map, as in round 1.
+- **Hedged:** the two warns from round 1 (tokenize init line, `snapOf` copy) remain and are not worth a round.
+- **Evidence:** `git diff --name-only 3297dbb..HEAD` and against the merge-base 8e1027f (no Go, Swift, main, ScreenshotWindow, scripts or CI file). Handoff: docs/handoffs/0211-run-a-translate-window/handoff-A-dup.md.

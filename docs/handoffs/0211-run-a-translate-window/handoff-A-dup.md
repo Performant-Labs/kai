@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04
 **Branch:** issue-0211-run-a-translate-window
-**Diff base:** 8e1027fedd1f8736af03f6ad843ae983cefcff66 (merge-base with master)   **Diff head:** 3297dbb
+**Diff base:** 8e1027fedd1f8736af03f6ad843ae983cefcff66 (merge-base with master)   **Diff head:** 2d73c83 (round 2; first gate reviewed 3297dbb)
 **Reuse map:** none (no survey.md). The baseline is the brief's extend-vs-new instructions, which three A rounds settled, and the source.
 **Verdict:** PASS
 
@@ -26,6 +26,9 @@ Duplication checks, each resolved as an extension:
 - **i18n.** Only `translate.useBack` and `translate.counts` were added. The existing cancelled keys are reused.
 
 Layering and dependency direction: the utils stay pure and component-free (`translateProgress.ts` imports the `CancelRecord` type from `resultPane.ts`, the direction it already had). The component imports from utils, never the reverse. The new files use the `utils/<name>.ts` cadence and the header-comment style of their neighbours. No cross-feature reach-in.
+
+## Round 2 (after S's test-only REWORK)
+Re-run for this round. Between the first gate (3297dbb) and HEAD (2d73c83) the only non-handoff files that changed are `frontend/src/components/mountedStop.test.ts`, `mountedTextAreas.test.ts` and `sourceUndo.test.ts`. `TranslateWindow.svelte`, every `utils/*` file and the i18n files are byte-identical to what the first gate reviewed (`git diff --name-only 3297dbb..HEAD`). T added tests and sharpened one pin, with no new object, helper or module, so no parallel path and no drift entered during the rework. The scope check also holds against the merge-base: no `.go`, `.swift`, `main*.go`, `ScreenshotWindow.svelte`, `scripts/*` or `.github/*` file changed, and there is no `docs/adr`. The two warns above stand and are unchanged.
 
 ## Notes for F
 None. PASS.
