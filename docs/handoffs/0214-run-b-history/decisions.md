@@ -134,3 +134,9 @@
 - **Assumed:** the Reuse map in handoff-A.md stands in for a survey.md, because the run has none.
 - **Hedged:** three `warn` findings (the new `sanitizeRequestID`, the log output added to the uncalled `Translate` binding, and the new `activity_log.go` file) pass, with no follow-up needed.
 - **Evidence:** read the full diff of the Go, window and list changes against 7a86481; `activity_log.go` read in full; the bindings diff is generated output.
+
+## T (Phase 7 rework, test-only, from S) — 2026-12-04
+- **Decided:** added three subtests in `internal/translate/activity_log_test.go` for the branches S showed untested (`superseded` history line, `store_failed`, `autoLast` in `CommitAutoHistory`). No production code touched. Verdict PASS.
+- **Assumed:** closing the history store before a translation is a faithful way to drive `InsertHistory` to fail (the ignored `FindByKey` error leaves dup 0, so the insert is reached).
+- **Hedged:** none.
+- **Evidence:** each of S's three mutants, rebuilt as scratchpad overlays, fails exactly its new subtest and nothing else; the subtests pass 20 times under `-race`; `bash scripts/test-unit.sh` exits 0 (Go all ok, frontend 908/908, script tests PASSED).

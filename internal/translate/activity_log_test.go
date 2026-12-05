@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -241,6 +243,52 @@ func TestEveryHistorySkipReasonIsLoggedWithTheRequest(t *testing.T) {
 			t.Errorf("no history line history=skipped reason=cancelled:\n%s", log)
 		}
 	})
+
+	// A manual request another one replaces while it runs is not a failure, and its result line is
+	// routine (Debug, issue #109); its history line is the only Info line that says why no row
+	// exists for it, so the gap tool does not list it with no reason.
+	t.Run("superseded", func(t *testing.T) {
+		var calls atomic.Int32
+		firstStarted := make(chan struct{})
+		eng := &fakeEngine{name: "probe", run: func(ctx context.Context, req model.TranslateRequest) (*model.TranslateResult, error) {
+			if calls.Add(1) == 1 {
+				close(firstStarted)
+				<-ctx.Done()
+				return nil, fmt.Errorf("%s", ctx.Err().Error())
+			}
+			return okResult("second"), nil
+		}}
+		svc, em, _ := newCancelService(t, eng)
+		log := captureActivity(t, slog.LevelInfo)
+		_, _ = svc.TranslateMulti(reqJSON(t, `{"text":"Primera peticion manual","from":"es","to":"en","request_id":"req-sup-old","trigger":"button"}`))
+		<-firstStarted
+		_, _ = svc.TranslateMulti(reqJSON(t, `{"text":"Segunda peticion manual","from":"es","to":"en","request_id":"req-sup-new","trigger":"button"}`))
+		settled(t, em, "req-sup-new")
+		if log.await("request=req-sup-old", "engine=probe", "history=skipped", "reason=superseded") == "" {
+			t.Fatalf("no Info history line request=req-sup-old engine=probe history=skipped reason=superseded:\n%s", log)
+		}
+		if l := log.find("request=req-sup-old", "outcome=superseded"); l != "" {
+			t.Errorf("a superseded result line is routine and must not reach Info: %s", l)
+		}
+	})
+
+	// History's own failure is the one skip the user cannot see in the window: the result line says
+	// ok, so the history line must say the row was not stored.
+	t.Run("store_failed", func(t *testing.T) {
+		svc, em, hist := newCancelService(t, probeEngine())
+		log := captureActivity(t, slog.LevelInfo)
+		if err := hist.Close(); err != nil {
+			t.Fatalf("closing the history store: %v", err)
+		}
+		_, _ = svc.TranslateMulti(reqJSON(t, `{"text":"Esto no se puede guardar","from":"es","to":"en","request_id":"req-skip-store","trigger":"button"}`))
+		settled(t, em, "req-skip-store")
+		if log.await("request=req-skip-store", "engine=probe", "history=skipped", "reason=store_failed") == "" {
+			t.Fatalf("no Info history line request=req-skip-store engine=probe history=skipped reason=store_failed:\n%s", log)
+		}
+		if l := log.find("request=req-skip-store", "history=saved"); l != "" {
+			t.Errorf("a row that was not stored is logged as saved: %s", l)
+		}
+	})
 }
 
 // The single-engine Translate has no request id of its own (issue #109), but its history line
@@ -370,6 +418,21 @@ func TestAnAutomaticRequestThatWasReplacedIsLoggedAsSuperseded(t *testing.T) {
 		}
 		if log.await("request=req-auto-old", "history=skipped", "reason=auto_superseded") == "" {
 			t.Errorf("no Info line request=req-auto-old history=skipped reason=auto_superseded:\n%s", log)
+		}
+	})
+
+	// The newest automatic request holds nothing when its engines all failed. Committing it is not
+	// being replaced: its own lines already say what happened, so it must not be called superseded.
+	t.Run("the commit of the newest request that failed", func(t *testing.T) {
+		svc, em, _ := newCancelService(t, failingEngine{name: "probe", err: errors.New("upstream said no")})
+		log := captureActivity(t, slog.LevelInfo)
+		_, _ = svc.TranslateMulti(reqJSON(t, `{"text":"Texto que no se traduce","from":"es","to":"en","request_id":"req-auto-failed","auto":true,"trigger":"auto"}`))
+		settled(t, em, "req-auto-failed")
+		if got := svc.CommitAutoHistory("req-auto-failed"); got != 0 {
+			t.Fatalf("a request with nothing held committed %d rows", got)
+		}
+		if l := log.find("request=req-auto-failed", "reason=auto_superseded"); l != "" {
+			t.Errorf("the newest request, which failed, is logged as superseded: %s", l)
 		}
 	})
 }

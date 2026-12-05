@@ -1,6 +1,6 @@
 # Handoff-T-green: Phase 7 - Run B: history (#131, #128)
 
-**Date:** 2026-12-04
+**Date:** 2026-12-04 (rework round: test-only, from S)
 **Branch:** issue-0214-run-b-history
 **Issue:** #214 (stories #131, #128)
 **Handoff-F reviewed:** docs/handoffs/0214-run-b-history/handoff-F.md
@@ -16,6 +16,24 @@ F flagged five existing source-text tests that pinned the old no-argument call s
 - `frontend/src/components/translateShortcut.test.ts` (2): Cmd+Enter calls `translateWithSwitch(Trigger.TriggerCmdEnter)`; the hint-markup anchor is the new button literal.
 
 No assertion was loosened beyond the call shape. The new patterns also pin the trigger word for the button and Cmd+Enter. I ran prettier on these files, found it reformatted unrelated, pre-existing lines in `sessionRetention.test.ts`, and reverted that file to a minimal one-line change. The files are staged by explicit path. No production code was changed.
+
+## Test-only rework (S findings: three skip branches had no test)
+
+S built three one-line mutants and all survived. I added three subtests, all in `internal/translate/activity_log_test.go` (no production code changed; two imports added, `fmt` and `sync/atomic`):
+
+1. `TestEveryHistorySkipReasonIsLoggedWithTheRequest/superseded`: a manual request replaced by a second one while it runs logs `history=skipped reason=superseded` with its request id and engine at Info, and its `outcome=superseded` result line is absent at Info (it is Debug).
+2. `TestEveryHistorySkipReasonIsLoggedWithTheRequest/store_failed`: the history store from `newCancelService` is closed before the translation; an Info `history=skipped reason=store_failed` line names the request and engine, and no `history=saved` line exists for it.
+3. `TestAnAutomaticRequestThatWasReplacedIsLoggedAsSuperseded/the commit of the newest request that failed`: an auto request whose only engine fails (`failingEngine`), then `CommitAutoHistory(id)` returns 0 and logs no `auto_superseded` line for that id at Info.
+
+Mutation check (copies in the scratchpad, applied with `go test -overlay`; nothing written to the worktree). Each mutant now fails exactly the new subtest and nothing else:
+
+| Mutant | Result |
+|---|---|
+| `recordOutcome` drops the `superseded` history line | FAIL `.../superseded` |
+| `saveHistory` drops the `store_failed` line | FAIL `.../store_failed` |
+| `CommitAutoHistory` sets `newest := false` | FAIL `.../the_commit_of_the_newest_request_that_failed` |
+
+The three subtests pass 20 times under `-race` (no flake). `bash scripts/test-unit.sh` (process-guarded) exits 0 after the change.
 
 ## GREEN confirmation
 
@@ -46,7 +64,7 @@ I reproduced the commands F reported and got the same results, except F's 5 flag
 - **Coverage per criterion:** every #131 and #128 criterion that is automatable has a test (below). PASS.
 - **Test quality:** each test names one behavior and asserts attributes or payloads, not message text. Tiers are cheapest sufficient (unit for wrappers and hotkey, package integration for the log, component for the window, script test for the gap tool). No duplicates found. The suite is proportionate to a two-story change. PASS.
 - **Type safety:** the trigger is a typed `model.Trigger` with generated bindings, so the window does not re-declare the words. No `any` casts added in changed frontend files that I saw. PASS (svelte-check not runnable).
-- **Error paths:** an unknown trigger logs `invalid`, an empty one logs `none`, a bad request id or reason logs `invalid` (tests 5, 10), a failed save logs `store_failed`. PASS.
+- **Error paths:** an unknown trigger logs `invalid`, an empty one logs `none`, a bad request id or reason logs `invalid` (tests 5, 10). Every skip reason of `saveHistory`, `recordOutcome` and `CommitAutoHistory` is now driven by a test: identity, duplicate, failed, cancelled, superseded, store_failed (a closed store), auto_superseded (both paths), and the newest failed auto request is not called superseded. Each of the three added branches was shown to fail under a mutant (see the rework section). PASS.
 - **Data integrity:** `history.db` schema unchanged (no migration). `history-gaps.sh` opens History read-only and builds its row list from `SELECT id`; no log text reaches SQL. PASS.
 - **Security / privacy:** text, trigger free text, and setting values never reach the log (tests 1, 5, 10, 12). The request id and reason are allow-listed. PASS.
 - **API contract:** the new `trigger` field, `InputFillPayload`, `ReportHistorySkipped` binding and the `main.go` registration agree (test 14 passes, so Wails will not panic on a fill).
@@ -63,7 +81,7 @@ I reproduced the commands F reported and got the same results, except F's 5 flag
 - #128 AC2 (a day of use, every row matched): operational check with `scripts/history-gaps.sh`; not automated. Hand check, so `Refs #128`.
 - #128 AC3 (gap tool): PASS, `scripts/history-gaps.test.sh` (10 checks), now wired into `scripts/test-unit.sh`.
 - #128 AC4 (no flood, within retention): PASS, `TestABurstOfAutomaticTranslationsLogsOnlyTheSettledCommitAtInfo`. Retention itself is the existing rotator.
-- #128 AC5 (unit tests for the skip reasons in `saveHistory` and `CommitAutoHistory`): PASS, tests 2 and 7.
+- #128 AC5 (unit tests for the skip reasons in `saveHistory` and `CommitAutoHistory`): PASS, tests 2 and 7, plus the three subtests added in the rework (superseded, store_failed, newest failed auto commit).
 
 ## Blocking issues
 
