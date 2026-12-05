@@ -30,6 +30,7 @@
   "log.copykey_send_combo_failed": "[CopyKey] Send combo failed (possible missing Accessibility permission)",
   "log.copykey_exec_hotkey_done": "[CopyKey] Execute hotkey done (robotgo KeyTap succeeded)",
   "log.copykey_send_combo_empty": "[CopyKey] Send combo succeeded but clipboard empty (possible missing Accessibility permission)",
+  "log.copykey_stale_clipboard": "[CopyKey] Copy key sent but the copy did not arrive; the clipboard still holds other text (not used as the selection)",
   "log.copykey_attach_failed": "[CopyKey] AttachThreadInput failed, skip attach",
   "log.field_result": "result",
   "log.service_load_engine_config_failed": "Failed to load engine config",

@@ -45,3 +45,19 @@
   - Plumbing shim: T2 (both subtests) fails with `err = <nil>, want ErrStaleClipboard`, and T3 fails with `returned "text the user did not select"`. Everything else passes.
   - Full sketch: green.
   - Mutations caught: the stale log at Debug, the stale log carrying the text, and an unknown count failing closed.
+
+## F (Phase 6, implementation, 2026-12-04, 5:26 PM MST): GREEN
+- **Decided:** T's RED is GREEN with production changes only. The handoff is docs/handoffs/0215-run-e-macos-behaviour/handoff-F.md, and the evidence is in evidence.md.
+  - The 4 seams on `ExecKeyController` (`readClipboard`, `writeClipboard`, `postKey`, `changeCount`) are nil-means-real. `defaultPostKey` is the package's only `MarkOwnCopy` + `KeyTap`.
+  - `ErrStaleClipboard` travels by return value through `copyWithHotkey`/`copyDefaultKey` → `copySelection` → `copyAndRestore` → `guardedCopy`.
+  - One count-gated poll, `pollCopiedText`: arrived means the count moved and the text is non-empty and differs from `before`. A non-empty leftover is stale; an empty one is empty. An unknown base keeps `pollClipboardText`.
+  - New key `log.copykey_stale_clipboard` at Warn, logging the length only, in both split files plus the merge.
+  - `internal/hotkey/manager.go` is unchanged: its fall-through already maps the sentinel to one `EventCopyKeyFailed`.
+- **Assumed:**
+  - Arrived also requiring `text != before` is the safer reading of "never translate text that was not the selection". It only matters when the step-2 clear did not land.
+  - A stale custom round followed by an empty default round is reported as stale. Both end in the same toast.
+- **Hedged:**
+  - Lint did not run: the local golangci-lint binary is older than the Go 1.27.4 toolchain.
+  - The linux cross-build stops inside Wails' cgo-only files, so the `!darwin` stub was checked with a Windows cross-vet instead.
+  - The real-pasteboard behaviour and the WhatsApp case still wait on the owner's hand check (#176 stays `Refs`).
+- **Evidence:** `bash scripts/test-unit.sh` exited 0. All Go packages are ok (execkey 8.6s, hotkey, i18n), frontend 895/895 passed, and the release-script tests passed. A targeted `-v` run shows T1-T9 PASS. `gofmt` is clean, darwin `go vet` passes, and the Windows cross-vet passes.
