@@ -61,3 +61,16 @@
   - The linux cross-build stops inside Wails' cgo-only files, so the `!darwin` stub was checked with a Windows cross-vet instead.
   - The real-pasteboard behaviour and the WhatsApp case still wait on the owner's hand check (#176 stays `Refs`).
 - **Evidence:** `bash scripts/test-unit.sh` exited 0. All Go packages are ok (execkey 8.6s, hotkey, i18n), frontend 895/895 passed, and the release-script tests passed. A targeted `-v` run shows T1-T9 PASS. `gofmt` is clean, darwin `go vet` passes, and the Windows cross-vet passes.
+
+## T (Phase 7, GREEN + Tier 2, 2026-12-04): GREEN, no blocking issue
+- **Decided:** The suite is GREEN and there is no blocking Tier 2 issue, so the verdict is PASS. No test needed repair, and F flagged none. The handoff is docs/handoffs/0215-run-e-macos-behaviour/handoff-T-green.md.
+- **Assumed:** F's "arrived also requires text != before" is acceptable, because it only fails safe (a toast) in a rare case, and the tests leave it open.
+- **Hedged:**
+  - The WhatsApp check on a real Mac is still the owner's, so #176 stays `Refs`.
+  - T1-T5 run on macOS only. Lint did not run, because of the toolchain mismatch.
+  - The failing-key-post path is unchanged and untested.
+- **Evidence:**
+  - `bash scripts/test-unit.sh` exited 0: every Go package ok, frontend 895/895, release-script tests PASS.
+  - Targeted `-v` run: T1-T9 PASS.
+  - gofmt clean, darwin vet ok, Windows cross-vet ok.
+  - Mutation M1 (ignore the count) fails T3. Mutation M2 (stale returns nil) fails T2 and T3.
