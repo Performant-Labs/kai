@@ -9,7 +9,7 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->
 <!-- changelog-skip: release, CI and pipeline tooling, no change to the app: #125 #134 #161 #162 #173 #175 #180 #183 #189 #197 #205 #222 #223 #235 -->
-<!-- changelog-skip: tests only (the Settings watcher is now closed at shutdown so the updater test stops flaking, plus a component test harness): #217 -->
+<!-- changelog-skip: internal shutdown cleanup (the Settings file watcher is now closed when Kai quits, which also stops the updater test flaking) plus a component test harness, no user-visible change: #217 -->
 
 ### Added
 - Translate window: Stop (the Cancel button, the new Esc key, or an engine's own Cancel) now cancels the engine call itself, keeps the previous result and says "cancelled" instead of showing an error; a stopped automatic translation saves no History row. Cmd+A selects all of the field it is pressed in. A new button beside Copy-back puts the back-translation into the From field as its own undo step. Both text fields select all their text when you click or tab into them, like an address bar, but keep your selection when the window comes back to the front. Each pane shows a characters and words count, correct for Chinese, Japanese, emoji and accented text. Undo after swapping languages restores both the text and the language pair (#231, #133, #163, #170).
