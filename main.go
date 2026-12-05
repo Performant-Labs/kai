@@ -92,7 +92,7 @@ func init() {
 	application.RegisterEvent[string](kevents.EventWindowClosing)
 	application.RegisterEvent[bool](kevents.EventAutoClipboardChanged)
 	application.RegisterEvent[[]string](kevents.EventHotkeysChanged)
-	application.RegisterEvent[string](kevents.EventInputFill)
+	application.RegisterEvent[kevents.InputFillPayload](kevents.EventInputFill)
 	application.RegisterEvent[model.TranslateResult](kevents.EventTranslateResult)
 	application.RegisterEvent[kevents.TranslateProgressPayload](kevents.EventTranslateProgress)
 	application.RegisterEvent[model.ScreenshotResult](kevents.EventScreenshotOCR)

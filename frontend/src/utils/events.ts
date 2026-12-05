@@ -35,7 +35,8 @@ export const EventFontSizeChanged = 'kai:fontsize:changed';
 // EventHotkeysChanged: broadcast after hotkeys are re-registered, payload: string[]
 export const EventHotkeysChanged = 'kai:hotkeys:changed';
 
-// EventInputFill: fills the selection back into the main window's input box, payload: string (selected text)
+// EventInputFill: fills the selection back into the main window's input box, payload: InputFillPayload
+// (the bindings' events model): the text, and the trigger word naming where it came from (issue #128)
 export const EventInputFill = 'kai:input:fill';
 
 // EventTranslateResult: multi-engine translation results arrive one by one, payload: TranslateResult.

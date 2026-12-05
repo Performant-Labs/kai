@@ -430,3 +430,118 @@ describe('HistoryScreen, mounted (issue #60)', () => {
     expect(target.querySelector('[data-testid="history-load-more"]')).toBeNull();
   });
 });
+
+// Issue #131: a double-click anywhere on a row does what "Use" does. A real double-click is two
+// clicks and then a dblclick, all on the same element, so the tests dispatch that sequence.
+// HistoryList is the one component both the History window and Settings > History mount.
+describe('HistoryList, double-click to use (issue #131)', () => {
+  const doubleClick = (el: Element) => {
+    for (const detail of [1, 2]) {
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail }));
+      el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, detail }));
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+    }
+    el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
+  };
+  const useCalls = () => h.emit.mock.calls.filter((c) => c[0] === 'kai:history:use');
+  const selectedId = () =>
+    rows()
+      .find((r) => r.getAttribute('aria-selected') === 'true')
+      ?.getAttribute('data-id') ?? null;
+
+  it('a double-click on the row emits the Use event with that row\'s payload exactly once', async () => {
+    resetStore([
+      row({ id: 1, text: 'Primera fila', result: 'First row' }),
+      row({
+        id: 2,
+        text: 'Necesito los puntos clave',
+        result: 'I need the key points',
+        from_lang: 'es',
+        to_lang: 'en',
+        engine: 'google',
+      }),
+    ]);
+    await mountScreen();
+    // On the row's text: "anywhere on the row", not only its edge.
+    doubleClick(rows()[1].querySelector('[data-testid="history-row-text"]') as HTMLElement);
+    await flush();
+    expect(useCalls()).toEqual([
+      [
+        'kai:history:use',
+        {
+          text: 'Necesito los puntos clave',
+          result: 'I need the key points',
+          from_lang: 'es',
+          to_lang: 'en',
+          engine: 'google',
+        },
+      ],
+    ]);
+    // The list stays open (the #60 rule).
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('a single click on the row only selects it', async () => {
+    resetStore([row({ id: 1 }), row({ id: 2, text: 'Otra fila' })]);
+    await mountScreen();
+    (rows()[1].querySelector('[data-testid="history-row-text"]') as HTMLElement).click();
+    await flush();
+    expect(selectedId()).toBe('2');
+    expect(useCalls()).toHaveLength(0);
+  });
+
+  it("the row buttons' clicks do not bubble into the row", async () => {
+    const long = 'b'.repeat(400);
+    resetStore([row({ id: 1, text: long, result: 'Hola amigo' })]);
+    await mountScreen();
+    (rows()[0].querySelector('[data-testid="history-copy"]') as HTMLButtonElement).click();
+    (rows()[0].querySelector('[data-testid="history-show-more"]') as HTMLButtonElement).click();
+    await flush();
+    expect(selectedId()).toBeNull();
+    expect(useCalls()).toHaveLength(0);
+  });
+
+  it('a double-click on Copy, Show more or Delete does not also use the row', async () => {
+    const long = 'c'.repeat(400);
+    resetStore([row({ id: 1, text: long, result: 'Hola amigo' }), row({ id: 2 })]);
+    await mountScreen();
+    doubleClick(rows()[0].querySelector('[data-testid="history-copy"]') as HTMLButtonElement);
+    await flush();
+    doubleClick(rows()[0].querySelector('[data-testid="history-show-more"]') as HTMLButtonElement);
+    await flush();
+    doubleClick(rows()[1].querySelector('[data-testid="history-delete"]') as HTMLButtonElement);
+    await flush();
+    expect(h.copy).toHaveBeenCalled(); // the buttons still did their own job
+    expect(h.del).toHaveBeenCalledWith(2);
+    expect(useCalls()).toHaveLength(0);
+  });
+
+  it('a double-click does not leave the row text selected', async () => {
+    resetStore([row({ id: 1, text: 'Texto que no se selecciona' })]);
+    await mountScreen();
+    const textEl = rows()[0].querySelector('[data-testid="history-row-text"]') as HTMLElement;
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    // Stand in for the browser: a second mousedown whose default nobody prevented selects the
+    // text under it (jsdom has no such default). The listener is on the document, so it runs
+    // after the row's own handlers. Either preventing that default, or clearing the selection on
+    // the double-click, satisfies the rule; doing neither leaves the text selected.
+    const browserSelects = (e: Event) => {
+      if ((e as MouseEvent).detail >= 2 && !e.defaultPrevented && e.target === textEl) {
+        const range = document.createRange();
+        range.selectNodeContents(textEl);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    };
+    document.addEventListener('mousedown', browserSelects);
+    try {
+      doubleClick(textEl);
+      await flush();
+    } finally {
+      document.removeEventListener('mousedown', browserSelects);
+    }
+    expect(sel.rangeCount === 0 || sel.isCollapsed).toBe(true);
+    expect(useCalls()).toHaveLength(1);
+  });
+});

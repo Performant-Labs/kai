@@ -126,6 +126,8 @@
   import type { TranslateProgressPayload, HistoryUsePayload } from '../utils/events';
   import { WindowSettings, WindowHistory, WindowTranslate } from '../constants/window';
   import type { TranslateResult } from '@bindings/cnb.cool/dtapp/kai/internal/model/models.ts';
+  import { Trigger } from '@bindings/cnb.cool/dtapp/kai/internal/model/models.ts';
+  import type { InputFillPayload } from '@bindings/cnb.cool/dtapp/kai/internal/events/models.ts';
   import type {
     AllEngineItem,
     EngineListItem,
@@ -137,6 +139,7 @@
     CancelTranslate,
     PlanSourceSwitch,
     ReportSourceSwitchSkipped,
+    ReportHistorySkipped,
     CorrectSource,
     CorrectionAvailability,
     RetranslateWithContext,
@@ -504,7 +507,7 @@
     // I type" off it is translated only when it switched the pair; with it on, the automatic
     // translation above already does the whole flow (the switch included).
     if ((inputType === 'insertFromPaste' || inputType === 'insertFromDrop') && delay === null) {
-      translateIfSwitched(el.value);
+      translateIfSwitched(el.value, Trigger.TriggerPaste);
     }
   }
 
@@ -596,7 +599,7 @@
   function handleTranslateShortcut(e: KeyboardEvent): boolean {
     if (e.key !== 'Enter' || !e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
     e.preventDefault();
-    if (!awaiting && input.trim() && !correcting) translateWithSwitch();
+    if (!awaiting && input.trim() && !correcting) translateWithSwitch(Trigger.TriggerCmdEnter);
     return true;
   }
 
@@ -821,7 +824,7 @@
         // local detector: retry through the same switch, once per request.
         if (payload.detected_from && !payload.identity && hintedRequestId !== requestId) {
           hintedRequestId = requestId;
-          translateIfSwitched(input, payload.detected_from);
+          translateIfSwitched(input, Trigger.TriggerDetectedSource, payload.detected_from);
         }
         // The request settles only when every engine the backend started has reported (result,
         // failure or cancel): until then the active engine keeps its loading placeholder even if a
@@ -857,7 +860,9 @@
         }
       }
     });
-    const offInputFill = onEvent(EventInputFill, (text: string) => {
+    // The payload names where the text came from (issue #128): the request it starts says so.
+    const offInputFill = onEvent(EventInputFill, (fill: InputFillPayload) => {
+      const text = fill?.text;
       if (!text) return;
       // Its own undo step (issue #118): Undo brings back the text the fill replaced.
       setSource(text, 'program');
@@ -866,7 +871,7 @@
       // The history restore's back-translation hold is over too (issue #60): a new text
       // arrived, the toggle's standing rule applies again.
       historyShown = false;
-      translateWithSwitch();
+      translateWithSwitch(fill.source);
     });
     // Issue #175 item 5: the copy-key branch simulated a copy but never saw the clipboard
     // change, so nothing arrived via EventInputFill above. Without this, the window still
@@ -1153,23 +1158,31 @@
   // The result pane's one button: translate the text as it came instead of its correction.
   function translateOriginal() {
     switcher.useOriginal();
+    nextTrigger = Trigger.TriggerOriginal;
     doTranslate();
   }
 
   // Translate the source text, switching the pair first when the text is in another language: the
-  // Translate button, Cmd+Enter and the fill (hotkey, tray, auto-clipboard) come here.
-  function translateWithSwitch() {
+  // Translate button, Cmd+Enter and the fill (hotkey, tray, auto-clipboard) come here. trigger
+  // names which one, for the request (issue #128).
+  function translateWithSwitch(trigger: Trigger) {
     // A translation the user asked for is not an automatic one, and replaces a pending wait.
     autoRun.cancel();
     nextAuto = false;
+    nextTrigger = trigger;
     return switcher.translateWithSwitch();
   }
 
   // "Translate as I type" (issue #57). The automatic translation is the Translate button's own path,
   // flagged so the backend holds its history row until the text has stopped changing.
   let nextAuto = false;
+  // What started the next request (issue #128), carried from its call site to doTranslate the way
+  // nextAuto is: every way in sets it, and doTranslate reads and resets it, so it never sticks to a
+  // later request.
+  let nextTrigger: Trigger = Trigger.$zero;
   const autoRun = createAutoScheduler(() => {
     nextAuto = true;
+    nextTrigger = Trigger.TriggerAuto;
     void switcher.translateWithSwitch();
   });
   // The quiet moment after an automatic translation: the history write for the text still on screen.
@@ -1179,8 +1192,15 @@
   function commitAutoNow() {
     const c = autoCommit;
     if (!c) return;
-    if (!commitStillValid({ requestText: c.text, currentText: input, current: requestId === c.id }))
+    if (
+      !commitStillValid({ requestText: c.text, currentText: input, current: requestId === c.id })
+    ) {
+      // The window's own decision, which the backend never sees: say so in kai.log, once, as the
+      // request's history line (issue #128). The commit is settled either way.
+      autoCommit = null;
+      void Promise.resolve(ReportHistorySkipped(c.id, 'auto_not_committed')).catch(() => {});
       return;
+    }
     autoCommit = null;
     void Promise.resolve(CommitAutoHistory(c.id)).catch((e) =>
       console.error(t('log.translateRequestFailed'), e),
@@ -1196,8 +1216,16 @@
   });
 
   // A paste, or a result that arrived after the request went out: translate only when it switched.
-  function translateIfSwitched(text: string, detected = '') {
-    return switcher.translateIfSwitched(text, detected);
+  // trigger names which one, for the request it may start (issue #128).
+  // When it does not switch, nothing translates and doTranslate never resets the word, so it is
+  // cleared here: it must not name a later request that set no word of its own.
+  async function translateIfSwitched(text: string, trigger: Trigger, detected = '') {
+    nextTrigger = trigger;
+    try {
+      await switcher.translateIfSwitched(text, detected);
+    } finally {
+      if (nextTrigger === trigger) nextTrigger = Trigger.$zero;
+    }
   }
 
   // Swap the two languages and translate back (issue #13, DeepL style). swapPair already holds the
@@ -1226,6 +1254,7 @@
     persistLangs();
     // The swap asks for a translation: the history restore's back-translation hold lifts.
     historyShown = false;
+    nextTrigger = Trigger.TriggerSwap;
     doTranslate();
   }
 
@@ -1234,6 +1263,8 @@
     // it was the automatic one (issue #57).
     const auto = nextAuto;
     nextAuto = false;
+    const trigger = nextTrigger;
+    nextTrigger = Trigger.$zero;
     autoRun.cancel();
     commitAuto.cancel();
     autoCommit = null;
@@ -1275,6 +1306,7 @@
         engine: '',
         request_id: requestId,
         auto,
+        trigger,
       });
       // A newer request replaced this one while the call was pending: it is not this request's
       // business any more.
@@ -1964,7 +1996,7 @@
                  request that is still running. -->
             <button
               class="u-btn u-btn--primary u-no-drag flex items-center gap-1.5 px-5 py-1.5 text-sm"
-              onclick={translateWithSwitch}
+              onclick={() => translateWithSwitch(Trigger.TriggerButton)}
               disabled={awaiting || !input.trim() || correcting}
               title={t('translate.translateShortcutHint')}
             >

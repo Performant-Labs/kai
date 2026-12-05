@@ -8,3 +8,4 @@ pnpm --dir frontend test
 bash scripts/release.test.sh
 bash scripts/release-ask-ai.test.sh
 bash scripts/install-release.test.sh
+bash scripts/history-gaps.test.sh

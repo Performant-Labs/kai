@@ -63,6 +63,7 @@ export function SetApp(app: application$0.App | null): $CancellablePromise<void>
  * request it has; only its always-on-top level drops, and its close-side counterpart (the
  * EventWindowClosing broadcast in main.go) re-applies the pin when the history window closes.
  * The levelling rule itself lives in showHistory, so it is testable without a running app.
+ * Opening History is one of the user actions kai.log records (issue #128).
  */
 export function ShowHistory(): $CancellablePromise<void> {
     return $Call.ByID(681670227);
