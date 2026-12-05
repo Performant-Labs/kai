@@ -1144,3 +1144,6 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
 - **Assumed:** the `.npmrc` removal (A finding 6) is in scope. The cgo Linux `make check-server` is left to the first CI run.
 - **Hedged:** a fresh overlay mutation of the stub was blocked by the shell safety check on its cleanup `rm`, so the "fails without the split" proof rests on the T-red measurement of the same error on the same code.
 - **Evidence:** `make check-server`, `go vet -tags server .`, `go test -vet=off . -count=1`, linux no-cgo server build all rc=0. `-count=2` ok on service/doublecopy/engine/testsupport/hotkey. `go list -deps` with and without `-tags server` has 0 `internal/testsupport`. `frontend/dist` absent and `git status` empty after the runs.
+
+## 2026-12-05 A (Phase 7, anti-duplication, #247)
+PASS. installAboutMenu extended in place by build tag, check-server follows check-cross, testsupport is the brief-justified new object with delegates keeping Out files untouched. No parallel paths. Handoff: docs/handoffs/0247-run-m-walkthrough-test-hygiene/handoff-A-dup.md.
