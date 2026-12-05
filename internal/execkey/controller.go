@@ -136,7 +136,7 @@ type ExecKeyController struct {
 	// copySeams holds the macOS-only ones (postKey, changeCount: copy_darwin.go), empty elsewhere.
 	readClipboard  func() string
 	writeClipboard func(string) error
-	copySeams //nolint:unused // empty and unread off macOS; the capture that uses it is copy_darwin.go
+	copySeams      //nolint:unused // empty and unread off macOS; the capture that uses it is copy_darwin.go
 }
 
 func (e *ExecKeyController) accessibilityGranted() bool {
