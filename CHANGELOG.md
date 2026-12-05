@@ -7,6 +7,8 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->
 <!-- changelog-skip: release, CI and pipeline tooling, no change to the app: #125 #134 #161 #162 #173 #175 #180 #183 #189 #197 #205 #222 #223 #235 -->
 <!-- changelog-skip: internal shutdown cleanup (the Settings file watcher is now closed when Kai quits, which also stops the updater test flaking) plus a component test harness, no user-visible change: #217 -->
