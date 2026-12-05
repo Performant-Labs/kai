@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -824,20 +823,6 @@ func TestBuildQualityPlanMaxRunesFilter(t *testing.T) {
 
 // --- The quality probe's strategy knob (#10) -----------------------------------------------------
 
-// strategyOf returns the Apple strategy a planned quality point measures: "standard" (the default
-// Apple Intelligence path) or "fast" (Apple's .lowLatency mode, engine.SetAppleFastTranslate(true)).
-// It reads the field by reflection so this file compiles before the field exists, and the missing
-// field fails as an assertion with its cause, not as a build error that hides every other test in
-// the package (the run C precedent: literals, not not-yet-existing symbols).
-func strategyOf(t *testing.T, pt qualityPoint) string {
-	t.Helper()
-	f := reflect.ValueOf(pt).FieldByName("strategy")
-	if !f.IsValid() || f.Kind() != reflect.String {
-		t.Fatalf("qualityPoint %+v has no string field strategy: every planned point must say which Apple strategy it measures (#10), so a fast result can never be read as a standard one", pt)
-	}
-	return f.String()
-}
-
 // KAI_ENGINE_PROBE_STRATEGY picks the Apple strategy a quality session measures. Unset, the probe
 // measures the standard path exactly as #152/#153 did; "fast" measures Apple's .lowLatency mode for
 // #10's quality check. Like every knob, a value that does not parse is an error, never a silent
@@ -867,9 +852,24 @@ func TestProbeConfigQualityStrategyDefaultStandardFastOptInStrict(t *testing.T) 
 			t.Fatalf("probeConfigFromEnv(%v): empty quality plan", tc.env)
 		}
 		for _, pt := range plan {
-			if got := strategyOf(t, pt); got != tc.want {
+			if got := pt.strategy; got != tc.want {
 				t.Errorf("env %v: point %+v measures strategy %q, want %q", tc.env, pt, got, tc.want)
 			}
+		}
+	}
+}
+
+// The progress file's phase tells a fast session's lines from a standard one's (docs/quality-limits.md
+// documents it): the standard strategy keeps "quality", as #152/#153 wrote it, and a fast session
+// writes "quality_fast". A point built without a strategy (the zero value) is standard.
+func TestQualityPhaseNamesTheStrategyInTheStatusFile(t *testing.T) {
+	for _, tc := range []struct{ strategy, want string }{
+		{"standard", "quality"},
+		{"fast", "quality_fast"},
+		{"", "quality"},
+	} {
+		if got := qualityPhase(tc.strategy); got != tc.want {
+			t.Errorf("qualityPhase(%q) = %q, want %q", tc.strategy, got, tc.want)
 		}
 	}
 }
