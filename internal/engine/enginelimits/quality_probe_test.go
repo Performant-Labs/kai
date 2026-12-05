@@ -21,6 +21,17 @@ package enginelimits
 //     loaded the same way internal/service/engine_wrapper.go loads it) and score Apple's forward
 //     result against DeepL's with the same similarity helper (#153's divergence signal). Off by
 //     default: #152's checks above cost nothing and make no DeepL call.
+//
+// KAI_ENGINE_PROBE_STRATEGY=fast (issue #10) runs the same plan with Apple's .lowLatency mode on
+// (engine.SetAppleFastTranslate, restored off when the test ends). Two things can make such a
+// session measure the standard path while calling it fast, and the probe refuses both: a bridge
+// without kai_translate_strategy (the engine then drops the strategy and says so only in a Debug
+// line), which stops the session before any call; and the engine's missing-pack fallback, which
+// re-runs the call in the standard mode and marks the result with a Notice. Each pair's one-sentence
+// precheck (forward and back) runs in the fast mode first, and a Notice there means the pair's
+// .lowLatency pack is missing: that pair is dropped from the plan and logged. A Notice on a measured
+// call fails that point: it is logged, written with its own status kind, and never recorded as a
+// fast measurement.
 
 import (
 	"context"
@@ -38,6 +49,7 @@ import (
 	"cnb.cool/dtapp/kai/internal/configstore"
 	"cnb.cool/dtapp/kai/internal/engine"
 	"cnb.cool/dtapp/kai/internal/model"
+	"cnb.cool/dtapp/kai/pkg/swiftbridge"
 )
 
 // reversed returns the script with source and target swapped, for the round-trip call: the same
@@ -125,6 +137,7 @@ type qualitySession struct {
 	msPerRune map[string][]float64
 	lastKind  string // drives settle before the next point; "" before the first
 	partial   bool
+	fallbacks int // points whose Apple call fell back to the standard mode (a Notice): none measured
 }
 
 func (qs *qualitySession) elapsed() time.Duration { return time.Since(qs.started) }
@@ -150,7 +163,7 @@ func (qs *qualitySession) warm(s script) func() (time.Duration, error) {
 // latency probe's watcher can tail the same file).
 func (qs *qualitySession) writeStatus(pt qualityPoint, kind string, latency time.Duration, load1 float64) {
 	if err := appendStatus(qs.cfg.statusPath, statusLine{
-		Time: time.Now(), ElapsedS: qs.elapsedS(), Phase: "quality", Pair: pt.pair, Runes: pt.runes,
+		Time: time.Now(), ElapsedS: qs.elapsedS(), Phase: qualityPhase(pt.strategy), Pair: pt.pair, Runes: pt.runes,
 		LatencyMs: latency.Milliseconds(), Kind: kind, Load1: load1, Next: "-", BudgetLeftS: qs.budgetLeftS(),
 	}); err != nil {
 		qs.p.t.Logf("PROBE quality_status_error path=%q error=%q", qs.cfg.statusPath, err.Error())
@@ -187,48 +200,69 @@ func (qs *qualitySession) measure(s script, pt qualityPoint) {
 	fwd, fwdLatency, err := qs.p.call(s, text, pointCeiling)
 	if err != nil {
 		qs.lastKind = kindError
-		t.Logf("PROBE quality_error pair=%s runes=%d stage=forward latency_ms=%d error=%q", pt.pair, pt.runes, fwdLatency.Milliseconds(), err.Error())
+		t.Logf("PROBE quality_error pair=%s runes=%d strategy=%s stage=forward latency_ms=%d error=%q", pt.pair, pt.runes, pt.strategy, fwdLatency.Milliseconds(), err.Error())
 		qs.writeStatus(pt, "quality_forward_error", fwdLatency, load1)
 		return
 	}
 	qs.lastKind = kindPass
 	qs.msPerRune[pt.pair] = append(qs.msPerRune[pt.pair], float64(fwdLatency.Milliseconds())/float64(pt.runes))
+	if fwd.Notice != "" {
+		qs.fellBack(pt, "forward", fwd.Notice, fwdLatency, load1)
+		return
+	}
 
 	d := checkStructure(text, fwd.Result, paragraphs)
-	t.Logf("PROBE quality structural pair=%s runes=%d paragraphs=%d dropped=%v reordered=%t repeated_sentences=%d repeated_paragraphs=%d latency_ms=%d",
-		pt.pair, pt.runes, paragraphs, d.Dropped, d.Reordered, len(d.RepeatedSentences), len(d.RepeatedParagraphs), fwdLatency.Milliseconds())
+	t.Logf("PROBE quality structural pair=%s runes=%d strategy=%s paragraphs=%d dropped=%v reordered=%t repeated_sentences=%d repeated_paragraphs=%d latency_ms=%d",
+		pt.pair, pt.runes, pt.strategy, paragraphs, d.Dropped, d.Reordered, len(d.RepeatedSentences), len(d.RepeatedParagraphs), fwdLatency.Milliseconds())
 	if d.any() {
 		// Enough of the actual output for a human to read directly and judge fluency (#152's brief),
 		// not just the boolean verdict above.
-		t.Logf("PROBE quality structural_detail pair=%s runes=%d repeated_sentences=%q repeated_paragraphs=%q output_sample=%q",
-			pt.pair, pt.runes, snippetList(d.RepeatedSentences, 200), snippetList(d.RepeatedParagraphs, 200), snippet(fwd.Result, 1200))
+		t.Logf("PROBE quality structural_detail pair=%s runes=%d strategy=%s repeated_sentences=%q repeated_paragraphs=%q output_sample=%q",
+			pt.pair, pt.runes, pt.strategy, snippetList(d.RepeatedSentences, 200), snippetList(d.RepeatedParagraphs, 200), snippet(fwd.Result, 1200))
 	}
 
 	back, backLatency, err := qs.p.call(s.reversed(), fwd.Result, pointCeiling)
 	if err != nil {
 		qs.lastKind = kindError
-		t.Logf("PROBE quality_error pair=%s runes=%d stage=roundtrip latency_ms=%d error=%q", pt.pair, pt.runes, backLatency.Milliseconds(), err.Error())
+		t.Logf("PROBE quality_error pair=%s runes=%d strategy=%s stage=roundtrip latency_ms=%d error=%q", pt.pair, pt.runes, pt.strategy, backLatency.Milliseconds(), err.Error())
 		qs.writeStatus(pt, "quality_roundtrip_error", fwdLatency+backLatency, load1)
 		return
 	}
 	qs.lastKind = kindPass
+	if back.Notice != "" {
+		qs.fellBack(pt, "roundtrip", back.Notice, fwdLatency+backLatency, load1)
+		return
+	}
 	roundTrip := similarity(text, back.Result)
-	t.Logf("PROBE quality roundtrip pair=%s runes=%d score=%.4f fwd_latency_ms=%d back_latency_ms=%d",
-		pt.pair, pt.runes, roundTrip, fwdLatency.Milliseconds(), backLatency.Milliseconds())
+	t.Logf("PROBE quality roundtrip pair=%s runes=%d strategy=%s score=%.4f fwd_latency_ms=%d back_latency_ms=%d",
+		pt.pair, pt.runes, pt.strategy, roundTrip, fwdLatency.Milliseconds(), backLatency.Milliseconds())
 
 	if qs.deepl != nil {
 		dctx, cancel := context.WithTimeout(context.Background(), pointCeiling)
 		deeplText, derr := qs.deepl(dctx, text, s.from, s.to)
 		cancel()
 		if derr != nil {
-			t.Logf("PROBE quality_error pair=%s runes=%d stage=deepl error=%q", pt.pair, pt.runes, derr.Error())
+			t.Logf("PROBE quality_error pair=%s runes=%d strategy=%s stage=deepl error=%q", pt.pair, pt.runes, pt.strategy, derr.Error())
 		} else {
 			divergence := similarity(fwd.Result, deeplText)
-			t.Logf("PROBE quality deepl_divergence pair=%s runes=%d score=%.4f", pt.pair, pt.runes, divergence)
+			t.Logf("PROBE quality deepl_divergence pair=%s runes=%d strategy=%s score=%.4f", pt.pair, pt.runes, pt.strategy, divergence)
 		}
 	}
 
 	qs.writeStatus(pt, "quality_pass", fwdLatency+backLatency, load1)
+}
+
+// fellBack fails a point whose Apple call (stage forward or roundtrip) came back with a Notice:
+// the engine's missing-pack fallback re-ran it in the standard mode (apple_speed.go,
+// translateWithSpeedMode), so the point did not measure the strategy it is labelled with. It is
+// logged, written with its own status kind, counted, and never scored. The call completed, so the
+// framework is idle and the next point needs only settle's pause.
+func (qs *qualitySession) fellBack(pt qualityPoint, stage, notice string, latency time.Duration, load1 float64) {
+	qs.lastKind = kindPass
+	qs.fallbacks++
+	qs.p.t.Errorf("PROBE quality_fallback pair=%s runes=%d strategy=%s stage=%s latency_ms=%d notice=%q: the engine fell back to the standard mode, so this point is not a %s measurement and is not recorded",
+		pt.pair, pt.runes, pt.strategy, stage, latency.Milliseconds(), notice, pt.strategy)
+	qs.writeStatus(pt, "quality_"+stage+"_fallback", latency, load1)
 }
 
 // run works through plan in order, admitting each point against the budget and stopping (not
@@ -265,7 +299,75 @@ func (qs *qualitySession) finish() {
 		qs.partial = true
 	}
 	l := loadAvg(t)
-	t.Logf("PROBE quality_done elapsed_s=%d partial=%t load1=%.2f", qs.elapsedS(), qs.partial, l[0])
+	t.Logf("PROBE quality_done elapsed_s=%d strategy=%s partial=%t fallbacks=%d load1=%.2f", qs.elapsedS(), qs.cfg.strategy, qs.partial, qs.fallbacks, l[0])
+}
+
+// useFastMode is a fast session's setup (issue #10), before any Apple call. It loads the bridge
+// and requires kai_translate_strategy: without it the engine drops the strategy with no Notice
+// (translateEntryFor, apple_speed.go), so every "fast" point would measure the standard path. It
+// then turns the engine's process-wide fast mode on, and off again when the test ends, so it never
+// leaks into the other probe and cancel tests in the binary. The session runs its calls one at a
+// time, so no call sees the flag change under it.
+func useFastMode(t *testing.T, p *prober) {
+	t.Helper()
+	p.bridgeLanguages() // swiftbridge.Init; stops with the cause when the bridge does not load
+	if swiftbridge.KaiTranslateStrategy == nil {
+		t.Fatalf("probe prerequisite failed: %s=%s, but the loaded Swift bridge has no kai_translate_strategy, so the engine would drop the strategy and measure the standard path. Rebuild the bridge: (cd pkg/swiftbridge/scripts && bash ./build.sh)",
+			qualityStrategyEnv, strategyFast)
+	}
+	engine.SetAppleFastTranslate(true)
+	t.Cleanup(func() { engine.SetAppleFastTranslate(false) })
+}
+
+// fastReady is a fast session's .lowLatency pack check (issue #10), run on the scripts p.ready
+// found ready (whose own prechecks already ran in the fast mode). For each pair it translates the
+// one-sentence warm text forward and back, the two directions a point calls, with the fast mode on.
+// A Notice on either means the engine fell back to the standard mode because that direction's
+// .lowLatency pack is missing; an error or an empty result means the pair cannot run. Either way
+// the pair is logged and left out, and the session goes on with the rest. It returns the pairs that
+// can be measured in the fast mode.
+func fastReady(p *prober, ready []script) []script {
+	t := p.t
+	t.Helper()
+	var out []script
+	for _, s := range ready {
+		if pack, stage, detail := fastPrecheck(p, s); pack != "ok" {
+			t.Logf("PROBE quality_precheck pair=%s strategy=%s low_latency_pack=%s stage=%s skipped=true detail=%q", s.pair(), strategyFast, pack, stage, detail)
+			continue
+		}
+		t.Logf("PROBE quality_precheck pair=%s strategy=%s low_latency_pack=ok", s.pair(), strategyFast)
+		out = append(out, s)
+	}
+	return out
+}
+
+// fastPrecheck translates s's warm sentence forward, then Apple's result back, in the fast mode.
+// It returns "ok", or the first failing stage (forward or roundtrip) with its verdict and detail.
+func fastPrecheck(p *prober, s script) (pack, stage, detail string) {
+	fwd, _, err := p.call(s, s.warm, precheckCeiling)
+	if pack, detail := fastVerdict(fwd, err); pack != "ok" {
+		return pack, "forward", detail
+	}
+	back, _, err := p.call(s.reversed(), fwd.Result, precheckCeiling)
+	if pack, detail := fastVerdict(back, err); pack != "ok" {
+		return pack, "roundtrip", detail
+	}
+	return "ok", "", ""
+}
+
+// fastVerdict reads one fast-mode precheck call: "error" when it failed or came back empty,
+// "missing" when its Notice says the engine fell back to the standard mode (the .lowLatency pack is
+// not installed), "ok" otherwise.
+func fastVerdict(res *model.TranslateResult, err error) (pack, detail string) {
+	switch {
+	case err != nil:
+		return "error", err.Error()
+	case res.Result == "":
+		return "error", "empty result"
+	case res.Notice != "":
+		return "missing", res.Notice
+	}
+	return "ok", ""
 }
 
 // TestProbeQuality is #152/#153's probe. It shares its gate (KAI_ENGINE_PROBE=1), prerequisites and
@@ -292,12 +394,28 @@ func TestProbeQuality(t *testing.T) {
 	logHost(t, cfg)
 	waitQuiet(t, cfg)
 	p := &prober{t: t, tr: engine.NewApple()}
-	_, ready := p.ready([]script{latin, cjk, latinES}, japanese)
+	if cfg.strategy == strategyFast {
+		useFastMode(t, p)
+	}
+	_, ready := p.ready([]script{latin, cjk, latinES, spanish}, japanese)
+	if cfg.strategy == strategyFast {
+		ready = fastReady(p, ready)
+	}
 	includeJA := slices.ContainsFunc(ready, func(s script) bool { return s.pair() == pairJAEN })
 	plan := buildQualityPlan(cfg, includeJA)
-	t.Logf("PROBE quality_plan points=%d include_ja=%t deepl=%t", len(plan), includeJA, cfg.deepl)
+	// A fast session drops a pair whose .lowLatency pack is missing (fastReady), so the plan keeps
+	// only the pairs that have a ready script; the plan builder itself knows nothing of packs.
+	var dropped []string
+	plan = slices.DeleteFunc(plan, func(pt qualityPoint) bool {
+		ok := slices.ContainsFunc(ready, func(s script) bool { return s.pair() == pt.pair })
+		if !ok && !slices.Contains(dropped, pt.pair) {
+			dropped = append(dropped, pt.pair)
+		}
+		return !ok
+	})
+	t.Logf("PROBE quality_plan points=%d strategy=%s include_ja=%t deepl=%t dropped_pairs=%q", len(plan), cfg.strategy, includeJA, cfg.deepl, strings.Join(dropped, ","))
 	if len(plan) == 0 {
-		t.Fatalf("probe plan: no quality-probe points (check %s)", maxRunesEnv)
+		t.Fatalf("probe plan: no quality-probe points (check %s, and the PROBE quality_precheck lines)", maxRunesEnv)
 	}
 
 	var deepl translateFunc

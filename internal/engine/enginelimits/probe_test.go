@@ -172,6 +172,31 @@ var cjk = script{
 // (#119's extra pair). Only the target differs from latin.
 var latinES = latin.withTarget(model.ES, "es")
 
+// spanish is real Spanish prose translated into English: the es>en pair of #10's fast-mode quality
+// check, used by the quality probe only (TestProbeApple's ladders have no es>en). en>es's round
+// trip translates Apple's own Spanish back, so it never measures Spanish source text; this script
+// does. The prose is written in Spanish, not produced by a translator, and like every script it has
+// no digit or numeral anywhere (TestProbeQuality checks scripts for reservedDigits).
+var spanish = script{
+	name: "es", from: model.ES, to: model.EN, fromCode: "es", toCode: "en",
+	join: " ", perPara: 2, terminator: '.',
+	warm: "Hoy hace buen tiempo, así que iremos caminando al mercado.",
+	sentences: []string{
+		"El comité revisó el informe anual y aprobó el presupuesto del próximo trimestre sin ninguna objeción.",
+		"Cada mañana el panadero abre la tienda antes del amanecer y coloca el pan recién hecho en los estantes de madera junto a la ventana.",
+		"Los investigadores midieron la temperatura del río en varios puntos y anotaron los resultados en un cuaderno compartido.",
+		"Un lector atento notará que el relato cambia de tono en cuanto los viajeros dejan atrás el puerto.",
+		"La nueva biblioteca ofrece salas de estudio tranquilas, acceso gratuito a periódicos de muchos países y una pequeña cafetería en la planta baja.",
+		"Los ingenieros pusieron a prueba el puente bajo la lluvia intensa y el viento fuerte, y quedaron satisfechos porque la estructura se mantuvo firme.",
+		"Durante el largo invierno los vecinos del pueblo se reunían en el salón para contar historias, remendar sus redes y planear la siembra de la primavera.",
+		"Ella explicó que la actualización del programa alargaría la duración de la batería, corregiría varios fallos conocidos y simplificaría el menú de ajustes.",
+		"El museo expondrá pinturas, monedas y herramientas que encontraron los agricultores mientras araban los campos del norte.",
+		"Antes de salir de vacaciones, recuerda cerrar la puerta con llave, apagar las luces y dejarle las llaves a la vecina.",
+		"Aunque el camino era estrecho y empinado, los conductores tuvieron paciencia y dejaron pasar al camión de reparto sin peligro.",
+		"La maestra pidió a los alumnos que describieran su estación favorita y que explicaran por qué les hace sentir alegres y tranquilos.",
+	},
+}
+
 // japanese is the optional pair (phase 3): the same prose in Japanese, translated into English. It
 // runs only when Japanese is installed; the probe never installs a language.
 var japanese = script{
@@ -194,8 +219,8 @@ var japanese = script{
 	},
 }
 
-// scripts is every pair the probe can run.
-var scripts = []script{latin, cjk, latinES, japanese}
+// scripts is every pair the probes can run (spanish, es>en, is the quality probe's only).
+var scripts = []script{latin, cjk, latinES, spanish, japanese}
 
 // paragraph returns perPara consecutive sentences from the cyclic pool, starting at cursor.
 func (s script) paragraph(cursor int) []rune {

@@ -68,5 +68,6 @@
 // It reuses this file's session/script/prober infrastructure and plan.go's buildQualityPlan and
 // similarity/checkStructure helpers, under the same tag and gate. See docs/quality-limits.md for
 // its run guide and knobs, including KAI_ENGINE_PROBE_DEEPL (#153's opt-in DeepL reference calls;
-// unset or 0 costs nothing).
+// unset or 0 costs nothing) and KAI_ENGINE_PROBE_STRATEGY (#10: standard by default, or fast for
+// Apple's .lowLatency mode). For #10 the quality plan also has an es>en pair of real Spanish text.
 package enginelimits

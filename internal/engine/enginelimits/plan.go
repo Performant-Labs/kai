@@ -35,6 +35,19 @@ const (
 	// structural and round-trip checks run and cost nothing — no DeepL call is ever made. It is
 	// read here, like every other knob, not by an ad hoc os.Getenv elsewhere.
 	qualityDeeplEnv = "KAI_ENGINE_PROBE_DEEPL"
+
+	// qualityStrategyEnv picks the Apple strategy a quality session measures (issue #10):
+	// strategyStandard (unset, the default: the Apple Intelligence path #152/#153 measured) or
+	// strategyFast (Apple's .lowLatency mode, which the probe turns on with
+	// engine.SetAppleFastTranslate). A session measures one strategy, so a fast-against-standard
+	// comparison is two sessions. The latency probe (TestProbeApple) does not read it.
+	qualityStrategyEnv = "KAI_ENGINE_PROBE_STRATEGY"
+)
+
+// The Apple strategies a quality session can measure, the values of KAI_ENGINE_PROBE_STRATEGY.
+const (
+	strategyStandard = "standard" // the default path (strategy 0), what the app runs with the setting off
+	strategyFast     = "fast"     // .lowLatency (strategy 1), what the "faster System translation" setting runs
 )
 
 const (
@@ -52,6 +65,7 @@ type probeConfig struct {
 	includeJA    bool          // plan phase 3; the probe sets it when its precheck finds Japanese installed
 	statusPath   string        // the progress file
 	deepl        bool          // #153: the quality probe also calls DeepL as a reference and scores divergence
+	strategy     string        // #10: the Apple strategy the quality probe measures, strategyStandard or strategyFast
 }
 
 // probeConfigFromEnv reads the session's knobs through getenv (os.Getenv in the probe). A value
@@ -62,6 +76,7 @@ func probeConfigFromEnv(getenv func(string) string) (probeConfig, error) {
 		repeats:    defaultRepeats,
 		budget:     defaultBudgetMin * time.Minute,
 		statusPath: statusPath(getenv(statusEnv)),
+		strategy:   strategyStandard,
 	}
 	if v := getenv(repeatsEnv); v != "" {
 		n, err := strconv.Atoi(v)
@@ -98,6 +113,15 @@ func probeConfigFromEnv(getenv func(string) string) (probeConfig, error) {
 	default:
 		return probeConfig{}, fmt.Errorf("%s=%q: want 1 (call DeepL as a reference translator) or 0", qualityDeeplEnv, v)
 	}
+	// Exactly the two lower-case names: "1" (the other knobs' "on"), "Fast" or a typo would
+	// otherwise fall back to the standard path and record it as fast.
+	switch v := getenv(qualityStrategyEnv); v {
+	case "", strategyStandard:
+	case strategyFast:
+		cfg.strategy = strategyFast
+	default:
+		return probeConfig{}, fmt.Errorf("%s=%q: want %s (Apple's .lowLatency mode) or %s (the default path)", qualityStrategyEnv, v, strategyFast, strategyStandard)
+	}
 	return cfg, nil
 }
 
@@ -117,6 +141,7 @@ const (
 	pairENZH = "en>zh-Hans" // Latin source; the pair of the epic's 20,000-character run
 	pairZHEN = "zh-Hans>en" // CJK source; where the output buffer binds (#111)
 	pairENES = "en>es"      // Latin to Latin: a target that is not CJK and not much longer than the source
+	pairESEN = "es>en"      // real Spanish text into English (the quality probe only, #10)
 	pairJAEN = "ja>en"      // optional, when Japanese is installed
 )
 
@@ -529,16 +554,21 @@ func settle(prevKind string, c probeClock, warm func() (time.Duration, error)) s
 // sizes, one run each — a quality trend across size, not a latency spread.
 var qualityLadderSizes = []int{400, 1_600, 6_400, 12_800, 16_400, 18_200}
 
-// qualityPairs is every pair the quality probes measure: all four scripts TestProbeApple already
-// knows (en>zh-Hans, zh-Hans>en, en>es, ja>en), ja>en included only when it is ready, the same way
-// TestProbeApple's own plan does.
-var qualityPairs = []string{pairENZH, pairZHEN, pairENES, pairJAEN}
+// qualityPairs is every pair the quality probes measure: the four pairs TestProbeApple already
+// knows (en>zh-Hans, zh-Hans>en, en>es, ja>en) plus es>en, which #10's fast-mode check needs (real
+// Spanish text into English; en>es's round trip translates only Apple's own Spanish back). es>en
+// comes right after en>es, and ja>en stays last and is included only when it is ready, the same
+// way TestProbeApple's own plan does. The latency probe's ladders do not have es>en.
+var qualityPairs = []string{pairENZH, pairZHEN, pairENES, pairESEN, pairJAEN}
 
-// qualityPoint is one planned quality-probe measurement: one pair at one size. There is no repeat
-// field (unlike planPoint): #151 wants one run per point, not #119's three.
+// qualityPoint is one planned quality-probe measurement: one pair at one size, under one Apple
+// strategy. There is no repeat field (unlike planPoint): #151 wants one run per point, not #119's
+// three. strategy is the session's (KAI_ENGINE_PROBE_STRATEGY), on every point, so a fast result
+// is never read as a standard one.
 type qualityPoint struct {
-	pair  string
-	runes int
+	pair     string
+	runes    int
+	strategy string // strategyStandard or strategyFast
 }
 
 // buildQualityPlan returns every (pair, size) quality-probe point, cheapest size first within each
@@ -546,8 +576,15 @@ type qualityPoint struct {
 // TestProbeApple's own precheck does). cfg.maxRunes (KAI_ENGINE_PROBE_MAX_RUNES) drops sizes above
 // it, the same smoke-run convention buildPlan uses, so KAI_ENGINE_PROBE_MAX_RUNES=1000 leaves only
 // the 400-rune points. cfg.repeats plays no part: the quality probe never repeats a point.
+// cfg.strategy (KAI_ENGINE_PROBE_STRATEGY) only labels every point: a fast plan has the same points,
+// in the same order, as a standard one, so each fast result has a standard counterpart (#10). A
+// zero-value strategy is the standard one.
 func buildQualityPlan(cfg probeConfig, includeJA bool) []qualityPoint {
 	fits := func(n int) bool { return cfg.maxRunes == 0 || n <= cfg.maxRunes }
+	strategy := cfg.strategy
+	if strategy == "" {
+		strategy = strategyStandard
+	}
 	var plan []qualityPoint
 	for _, pair := range qualityPairs {
 		if pair == pairJAEN && !includeJA {
@@ -555,11 +592,21 @@ func buildQualityPlan(cfg probeConfig, includeJA bool) []qualityPoint {
 		}
 		for _, n := range qualityLadderSizes {
 			if fits(n) {
-				plan = append(plan, qualityPoint{pair: pair, runes: n})
+				plan = append(plan, qualityPoint{pair: pair, runes: n, strategy: strategy})
 			}
 		}
 	}
 	return plan
+}
+
+// qualityPhase is the phase a quality session writes to the progress file: "quality" for the
+// standard strategy, as #152/#153's sessions wrote it, and "quality_fast" for #10's fast sessions,
+// so a fast line is never read as a standard one.
+func qualityPhase(strategy string) string {
+	if strategy == strategyFast {
+		return "quality_fast"
+	}
+	return "quality"
 }
 
 // --- Similarity (issue #152) ----------------------------------------------------------------------

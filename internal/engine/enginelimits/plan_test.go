@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -761,7 +762,9 @@ func TestBuildQualityPlanAllPairsAllSizesOneRunEach(t *testing.T) {
 	cfg := defaultConfig(t)
 	plan := buildQualityPlan(cfg, false)
 	wantSizes := []int{400, 1600, 6400, 12800, 16400, 18200}
-	wantPairs := []string{"en>zh-Hans", "zh-Hans>en", "en>es"}
+	// es>en (#10): the quality check needs real Spanish text translated into English, so the plan
+	// gains es>en right after en>es; the optional ja>en stays last.
+	wantPairs := []string{"en>zh-Hans", "zh-Hans>en", "en>es", "es>en"}
 	if len(plan) != len(wantPairs)*len(wantSizes) {
 		t.Fatalf("buildQualityPlan(includeJA=false) has %d points, want %d (%d pairs x %d sizes, one run each)",
 			len(plan), len(wantPairs)*len(wantSizes), len(wantPairs), len(wantSizes))
@@ -805,7 +808,7 @@ func TestBuildQualityPlanMaxRunesFilter(t *testing.T) {
 			t.Errorf("point %+v exceeds KAI_ENGINE_PROBE_MAX_RUNES=1000", p)
 		}
 	}
-	for _, pair := range []string{"en>zh-Hans", "zh-Hans>en", "en>es"} {
+	for _, pair := range []string{"en>zh-Hans", "zh-Hans>en", "en>es", "es>en"} {
 		found := false
 		for _, p := range plan {
 			if p.pair == pair && p.runes == 400 {
@@ -814,6 +817,95 @@ func TestBuildQualityPlanMaxRunesFilter(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("pair %s: the 400-rune point is missing under MAX_RUNES=1000", pair)
+		}
+	}
+}
+
+// --- The quality probe's strategy knob (#10) -----------------------------------------------------
+
+// KAI_ENGINE_PROBE_STRATEGY picks the Apple strategy a quality session measures. Unset, the probe
+// measures the standard path exactly as #152/#153 did; "fast" measures Apple's .lowLatency mode for
+// #10's quality check. Like every knob, a value that does not parse is an error, never a silent
+// default: "1" (the other knobs' "on") or a typo would otherwise measure the standard path and
+// record it as fast.
+func TestProbeConfigQualityStrategyDefaultStandardFastOptInStrict(t *testing.T) {
+	for _, bad := range []string{"1", "turbo", "Fast", "lowLatency"} {
+		if cfg, err := probeConfigFromEnv(envOf(map[string]string{"KAI_ENGINE_PROBE_STRATEGY": bad})); err == nil {
+			t.Errorf("probeConfigFromEnv(KAI_ENGINE_PROBE_STRATEGY=%q) = %+v, want an error (only standard or fast)", bad, cfg)
+		}
+	}
+	for _, tc := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{}, "standard"},
+		{map[string]string{"KAI_ENGINE_PROBE_STRATEGY": "standard"}, "standard"},
+		{map[string]string{"KAI_ENGINE_PROBE_STRATEGY": "fast"}, "fast"},
+	} {
+		cfg, err := probeConfigFromEnv(envOf(tc.env))
+		if err != nil {
+			t.Errorf("probeConfigFromEnv(%v): %v, want no error", tc.env, err)
+			continue
+		}
+		plan := buildQualityPlan(cfg, false)
+		if len(plan) == 0 {
+			t.Fatalf("probeConfigFromEnv(%v): empty quality plan", tc.env)
+		}
+		for _, pt := range plan {
+			if got := pt.strategy; got != tc.want {
+				t.Errorf("env %v: point %+v measures strategy %q, want %q", tc.env, pt, got, tc.want)
+			}
+		}
+	}
+}
+
+// The progress file's phase tells a fast session's lines from a standard one's (docs/quality-limits.md
+// documents it): the standard strategy keeps "quality", as #152/#153 wrote it, and a fast session
+// writes "quality_fast". A point built without a strategy (the zero value) is standard.
+func TestQualityPhaseNamesTheStrategyInTheStatusFile(t *testing.T) {
+	for _, tc := range []struct{ strategy, want string }{
+		{"standard", "quality"},
+		{"fast", "quality_fast"},
+		{"", "quality"},
+	} {
+		if got := qualityPhase(tc.strategy); got != tc.want {
+			t.Errorf("qualityPhase(%q) = %q, want %q", tc.strategy, got, tc.want)
+		}
+	}
+}
+
+// A fast session plans the same (pair, size) points as a standard one, in the same order, so each
+// fast result has a standard counterpart to compare against: en>es, es>en and the CJK pairs at all
+// six sizes (#10's "fast against standard on real text"). The knob changes only the strategy, never
+// the plan's shape; the smoke-run filter still applies.
+func TestBuildQualityPlanFastMatchesTheStandardPlan(t *testing.T) {
+	fast, err := probeConfigFromEnv(envOf(map[string]string{"KAI_ENGINE_PROBE_STRATEGY": "fast"}))
+	if err != nil {
+		t.Fatalf("KAI_ENGINE_PROBE_STRATEGY=fast: %v", err)
+	}
+	for _, includeJA := range []bool{false, true} {
+		std := buildQualityPlan(defaultConfig(t), includeJA)
+		got := buildQualityPlan(fast, includeJA)
+		if len(got) != len(std) {
+			t.Fatalf("includeJA=%t: fast plan has %d points, standard plan %d; want the same points", includeJA, len(got), len(std))
+		}
+		for i := range got {
+			if got[i].pair != std[i].pair || got[i].runes != std[i].runes {
+				t.Errorf("includeJA=%t point %d: fast {%s %d}, standard {%s %d}; want the same pair and size in the same order",
+					includeJA, i, got[i].pair, got[i].runes, std[i].pair, std[i].runes)
+			}
+		}
+	}
+	plan := buildQualityPlan(fast, false)
+	for _, pair := range []string{"en>es", "es>en", "zh-Hans>en"} {
+		if !slices.ContainsFunc(plan, func(p qualityPoint) bool { return p.pair == pair }) {
+			t.Errorf("fast plan has no %s point; #10's quality check needs en>es, es>en and a CJK pair", pair)
+		}
+	}
+	fast.maxRunes = 1000
+	for _, p := range buildQualityPlan(fast, true) {
+		if p.runes > 1000 {
+			t.Errorf("fast plan point %+v exceeds KAI_ENGINE_PROBE_MAX_RUNES=1000", p)
 		}
 	}
 }
