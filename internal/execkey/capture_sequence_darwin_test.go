@@ -29,6 +29,7 @@ import (
 
 	"cnb.cool/dtapp/kai/internal/i18n"
 	"cnb.cool/dtapp/kai/internal/settings"
+	"cnb.cool/dtapp/kai/internal/testsupport"
 )
 
 // fakePasteboard stands in for the system clipboard and the target app.
@@ -144,6 +145,7 @@ func newSequenceController(t *testing.T, p *fakePasteboard, customKey string, fa
 	if err != nil {
 		t.Fatal(err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, st)
 	st.Get().ExecKeys.Copy = settings.ExecKeyEntry{Key: customKey, Enabled: true, Fallback: fallback}
 	rec := &logRecorder{}
 	e := &ExecKeyController{

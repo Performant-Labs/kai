@@ -24,6 +24,12 @@ func realSource(t *testing.T) Source {
 	if swiftbridge.KaiDoubleCopyIngest == nil || swiftbridge.KaiDoubleCopyPoll == nil {
 		t.Fatal("the kai_doublecopy_* functions are not registered")
 	}
+	// Close any own-copy suppress window an earlier test opened: MarkOwnCopy (TestMarkOwnCopyIsSafeToCall)
+	// opens one for ownCopyGrace once the bridge is loaded, which in a second run of the package in
+	// one process (go test -count=2, issue #221) still marked this test's Cmd+C as Kai's own.
+	if swiftbridge.KaiDoubleCopySuppress != nil {
+		swiftbridge.KaiDoubleCopySuppress(0)
+	}
 	src, _ := NewPlatformSource(func() string { return "" })
 	src.Poll() // drain anything a previous test left
 	return src

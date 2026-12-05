@@ -4,6 +4,7 @@
 set -euo pipefail
 (cd pkg/swiftbridge/scripts && bash ./build.sh)
 go test -vet=off ./internal/... ./pkg/... -count=1
+bash scripts/server-mode.test.sh
 pnpm --dir frontend test
 bash scripts/release.test.sh
 bash scripts/release-ask-ai.test.sh

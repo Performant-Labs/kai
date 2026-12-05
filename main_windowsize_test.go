@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"cnb.cool/dtapp/kai/internal/settings"
+	"cnb.cool/dtapp/kai/internal/testsupport"
 )
 
 // Issue #173 item 5: the translate window's size should survive a relaunch. These tests cover
@@ -21,6 +22,7 @@ func newTestSettingsService(t *testing.T) *settings.Service {
 	if err != nil {
 		t.Fatalf("settings.NewService: %v", err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, svc)
 	return svc
 }
 
@@ -72,6 +74,7 @@ func TestTranslateWindowSize_PersistsAcrossServiceReload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings.NewService: %v", err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, svc)
 	cfg := svc.Get()
 	cfg.TranslateWindowWidth = 1234
 	cfg.TranslateWindowHeight = 789
@@ -84,6 +87,7 @@ func TestTranslateWindowSize_PersistsAcrossServiceReload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settings.NewService (reload): %v", err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, svc2)
 	w, h := translateWindowSize(svc2, 960, 640, 780, 520)
 	if w != 1234 || h != 789 {
 		t.Fatalf("got %dx%d after reload, want the saved 1234x789", w, h)

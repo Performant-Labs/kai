@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"cnb.cool/dtapp/kai/internal/settings"
+	"cnb.cool/dtapp/kai/internal/testsupport"
 )
 
 // Issue #128: kai.log records what the user did and what became of each translation, so it can be
@@ -75,6 +76,7 @@ func TestSaveConfigLogsTheChangedKeyNamesNotTheValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testsupport.CloseSettingsOnCleanup(t, st)
 	w := NewConfigWrapper(st, nil, nil)
 	cfg := *st.Get()
 	cfg.DefaultTo = "ja"
