@@ -4,7 +4,7 @@ Run M of epic #243 (wave 1, first in the queue). One pipeline run, one PR.
 
 **Why first:** runs J (#244) and K (#245) change the UI. Once this run makes Wails server mode compile and documents how to serve it, their UI walkthrough stage can drive the real pages headlessly before merge (#138 records that every native input lane is blocked on macOS 27).
 
-**Area:** `main_about.go` (build tags), the server-build check, `docs/ui-walkthrough.md`, the Go test files and CI files named in #221, `frontend/package.json` and `.github/workflows/push.yml`.
+**Area:** `main_about.go` (build tags), the server-build check, `docs/ui-walkthrough.md`, and the Go test files and CI files named in #221 (not `frontend/package.json`: item 3 is deferred, see below).
 
 **Needs from the owner:** none.
 
@@ -43,7 +43,10 @@ Each item is fixed, or closed with a reason in the handoff:
    - Adding two more copies would make four, so move it to one shared test-support package, for example `internal/testsupport`, and use it from all four places.
    - Test-only code must not end up in the production binary: a `_test.go`-only helper cannot be shared across packages, so use a small non-test package that only tests import.
 2. **Orphaned CI files.** The root `ci.yaml` and `scripts/ci-go.sh` are referenced by nothing (checked: no hit in `.github`, `Makefile`, `Taskfile.yml` or `scripts`). Remove them.
-3. **Redundant `NODE_OPTIONS=--no-experimental-webstorage`** in `frontend/package.json` (the `test` script) and `.github/workflows/push.yml` (around line 33). `frontend/vitest.setup.ts` already replaces Node's `localStorage`, and `CLAUDE.md` says the frontend tests need no `NODE_OPTIONS`. Remove both, then run the frontend tests on this Mac's Node to prove it.
+3. **Deferred out of this run (decided 2026-12-05, after the first F attempt).** Do not change `frontend/package.json` or the `NODE_OPTIONS` line in `.github/workflows/push.yml`.
+   - The Claude runner's deps-ensure step reinstalls with `npm ci` from a root npm lockfile whenever `package.json` changes. Kai has no root `package.json`, and the frontend uses pnpm (`frontend/pnpm-lock.yaml`). So the run stopped with `deps-install-failed` (an Aftersight runner gap, logged with Aftersight).
+   - T-red proved the removal safe: 89 files / 977 tests passed with no `NODE_OPTIONS` on Node 26.13.0. It is left for a later change once the runner can install with pnpm.
+   - #221 stays open for this item: the PR says `Refs #221`, not `Closes`.
 4. **Darwin-native tests that fail under `-count>1` in one process:**
    - `internal/engine` `TestWarmTranslate_NeverPanics` (hangs on a real Apple call);
    - `internal/doublecopy` `TestBridgeRecordsOnlyPlainCmdC` (sees leftover real Cmd+C events);
@@ -61,7 +64,6 @@ Each item is fixed, or closed with a reason in the handoff:
 - the two `settings_close_helper_test.go` files and a new shared test-support package;
 - the three darwin tests named above;
 - `ci.yaml` and `scripts/ci-go.sh` (removed);
-- `frontend/package.json`;
 - `CHANGELOG.md` `[Unreleased]`: a skip line, since nothing changes for users;
 - this run's handoff directory.
 
@@ -74,7 +76,7 @@ Runs J, K and L run after this one, not in parallel, so there are no rebase depe
 
 ## PR keywords
 
-`Closes #242`, `Closes #221`, `Closes #247`, `Refs #243`, `Refs #138`.
+`Closes #242`, `Refs #221` (item 3 deferred), `Closes #247`, `Refs #243`, `Refs #138`.
 
 ## Stories
 - [ ] #242 Wails server mode does not compile, which blocks headless UI walkthroughs (main_about.go)
