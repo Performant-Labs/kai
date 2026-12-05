@@ -1,21 +1,21 @@
-# Handoff-A-dup: Phase 7 - Run F: Apple engine (#10, #156)  (anti-duplication gate)
+# Handoff-A-dup: Phase 7 - Run F: Apple engine (#10, #156)  (anti-duplication gate, round 2)
 
 **Date:** 2026-12-04
 **Branch:** issue-0216-run-f-apple-engine
-**Diff base:** fbdad51 (merge of run C's PR #218)   **Diff head:** fe37c427512d1da090d120ef92724c35f3314480
+**Diff base:** fbdad51 (merge of run C's PR #218)   **Diff head:** 8c9ba12 (round 1 reviewed at fe37c42)
 **Reuse map:** none (no survey.md); the object named in handoff-A.md "Object for Phase 7" is the baseline.
 **Verdict:** PASS
 
 ## Summary
-PASS. F extended every object handoff-A.md named and built no parallel path. The strategy knob is one more `probeConfig` field and `probeConfigFromEnv` case on the DEEPL pattern. `qualityPoint` and `buildQualityPlan` gained a `strategy` label (one plan builder). `pairESEN` sits in `qualityPairs`. `spanish` is one more `script` in `scripts`, so `p.ready` and the reserved-digit check cover it. `TestProbeQuality` and `qualitySession.measure` carry the fast mode. The diff stays inside the brief's In list (`pkg/swiftbridge`, `internal/engine/*.go`, `internal/translate` and `frontend` are untouched). The other files are in `enginelimits` and A cleared them, and the docs and CHANGELOG are In.
+PASS. Round 2 is S's rework, docs only. Since the round-1 gate (fe37c42), the only non-handoff file that changed is `docs/quality-limits.md` (18 insertions, 10 deletions): wording of the "Fast mode against standard (#10)" section. No Go, probe, plan, test, CHANGELOG or engine-limits file changed. So the round-1 finding stands: F extended `TestProbeQuality` / `qualitySession`, `probeConfig` / `probeConfigFromEnv`, `qualityPoint` / `buildQualityPlan` / `qualityPairs` and the `script` set, and built no parallel path. The whole diff (fbdad51..HEAD) still avoids the brief's Out list: `pkg/swiftbridge/**`, `internal/translate/**`, `frontend/**` and `internal/engine/*.go` outside `enginelimits` are untouched (checked by file list).
 
 ## Findings
 | # | Severity | File:line | Finding | Suggested fix |
 |---|---|---|---|---|
-| 1 | warn | `internal/engine/enginelimits/quality_probe_test.go` (`fastPrecheck`, `fastVerdict`) | Small helpers beside `p.ready`'s own precheck: a second precheck pass that runs forward and back in fast mode. It is a layer on `p.ready`'s output, not a second readiness path, and it is justified (the Notice is the only .lowLatency signal outside the bridge, per handoff-A warn 2). It is not a block. | None. If a later change gives `p.ready` a strategy argument, fold it in then. |
-| 2 | warn | `quality_probe_test.go` (`fellBack`) | `fellBack` repeats the shape of the forward and round-trip error branches in `measure`. It is a different outcome (a Notice, counted, `t.Errorf`), and it is shared by both stages. | None. |
+| 1 | warn | `internal/engine/enginelimits/quality_probe_test.go` (`fastPrecheck`, `fastVerdict`) | Unchanged from round 1. A second precheck layered on `p.ready`'s output, justified because the Notice is the only `.lowLatency` signal outside the bridge (handoff-A warn 2). Not a second readiness path. | None. Fold into `p.ready` if it ever gets a strategy argument. |
+| 2 | warn | `quality_probe_test.go` (`fellBack`) | Unchanged from round 1. Repeats the shape of `measure`'s error branches but is a distinct outcome, shared by both stages. | None. |
 
-Drift re-check: no layering or dependency drift. `plan.go` still has no engine or bridge import. `engine.SetAppleFastTranslate` is called only from the test file, with a `t.Cleanup` restore. `swiftbridge.KaiTranslateStrategy` is checked in the test file. The `#156` section sits next to "Probe runs (#119)" in `docs/engine-limits.md`, as the brief says. `CHANGELOG.md` has `### Known Issues` under `[Unreleased]` (the 2dbee40 pattern, handoff-A warn 4). The guard tests in `guard_test.go` are additions to the existing knob list and source-contract style.
+Drift re-check (round 2): no architectural change was reported by F and none exists in the diff. No layering, dependency-direction, naming or pattern drift was introduced by the docs rework.
 
 ## Notes for F
 None; no block.
