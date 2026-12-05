@@ -86,3 +86,9 @@
 - **Assumed:** the install-release.test.sh "image is unmounted again" failure in the first full run is a machine-global `hdiutil` race with a CoreSimulator image, because the rerun exited 0 and nothing in that script's inputs changed.
 - **Hedged:** T1-T5 and T2b are darwin-only, so ubuntu CI does not run them. Lint did not run locally (toolchain mismatch). The WhatsApp hand check is still the owner's.
 - **Evidence:** removing only `&& current != stale` at `controller.go:142` (go -overlay, outside the worktree) fails T2b alone: `returned "old clipboard text, put back after the key 4tRw8Lz"`. On F's code, T2b passes. `bash scripts/test-unit.sh` exit 0 on the rerun (execkey ok 9.7s, frontend 895/895, release-script tests PASS). gofmt and `go vet ./internal/execkey/` clean.
+
+## A (Phase 7, anti-duplication gate, round 2 after the S REWORK, 2026-12-04): PASS
+- **Decided:** Re-checked the diff `8e1027f..4a4b614`. Since the round-1 PASS the only change is test-only in `capture_sequence_darwin_test.go`, which reuses the existing fakes. No production change, no parallel path, so the verdict stays PASS. The handoff is docs/handoffs/0215-run-e-macos-behaviour/handoff-A-dup.md.
+- **Assumed:** the round-1 warns (two pollers, `NewPlatformSource(nil)` per tick) are still follow-ups, because the production code is byte-identical to round 1.
+- **Hedged:** none new.
+- **Evidence:** `git diff 4b1b87e HEAD -- internal` touches one test file only.

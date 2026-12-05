@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04
 **Branch:** issue-0215-run-e-macos-behaviour
-**Diff base:** 8e1027fedd1f8736af03f6ad843ae983cefcff66   **Diff head:** 4b1b87e51805c6b8362f95baa29127748a777088
+**Diff base:** 8e1027fedd1f8736af03f6ad843ae983cefcff66   **Diff head:** 4a4b614c257470a5b5437b222c40ffcd71f27dfa (round 2, re-checked after the S REWORK)
 **Reuse map:** none (the brief's "Scope and decisions" section names the reuse targets; handoff-A.md round 2 refines them)
 **Verdict:** PASS
 
@@ -24,6 +24,9 @@ Reuse checks:
 - **Drift beyond the map:** none. The dependency direction `execkey` -> `doublecopy` already existed (`copy_darwin.go` imported it before), and `controller.go` now imports it too, with no cycle.
 
 No duplication; extension is clean.
+
+## Round 2 re-check (after the S REWORK, test-only rework)
+Since the round-1 head (`4b1b87e`) the only change under `internal` is `internal/execkey/capture_sequence_darwin_test.go` (62 insertions, 56 deletions). T flattened T2 to its one scenario and added `TestCopySelection_CountMovesButTheOldTextIsBack_IsAStaleCopyNotTheSelection`, which pins the `current != stale` guard. It reuses the existing `fakePasteboard`, `newSequenceController` and the `onPost` hook, and adds no helper, fixture file or second fake. No production file changed, so every round-1 reuse check still stands, and no new object, package, event or seam was introduced. Verdict stays PASS.
 
 ## Notes for F
 None (PASS).
