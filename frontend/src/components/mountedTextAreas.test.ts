@@ -57,6 +57,7 @@ vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', () 
   CancelTranslate: (id: string, engine: string) => h.cancel(id, engine),
   PlanSourceSwitch: (req: unknown) => h.plan(req),
   ReportSourceSwitchSkipped: (reason: string) => h.reportSkip(reason),
+  ReportHistorySkipped: vi.fn(async () => {}),
   CorrectSource: vi.fn(),
   CommitAutoHistory: vi.fn(async () => 1),
   CorrectionAvailability: async () => ({ available: true, reason: '' }),
@@ -132,7 +133,7 @@ const type = (text: string, inputType = 'insertText') => {
 };
 /** A text arrives (the hotkey fill): a programmatic change of the source text. */
 const fill = async (text: string) => {
-  h.fire('kai:input:fill', text);
+  h.fire('kai:input:fill', { text, source: 'copy_key' });
   await flush();
 };
 const land = async (text: string) => {
@@ -157,6 +158,13 @@ const cmdA = (el: Element) => {
 };
 const mouseup = (el: Element) =>
   el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+const mousedown = (el: Element) =>
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+/** A click that gives the field the focus: the press comes first, then the focus. */
+const clickFocus = (el: HTMLTextAreaElement) => {
+  mousedown(el);
+  el.focus();
+};
 const selection = (el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd];
 const all = (el: HTMLTextAreaElement) => [0, el.value.length];
 /** The count line under a pane, as shown. */
@@ -254,7 +262,7 @@ describe('focusing a text area selects all of its text (#170 section 1)', () => 
     type('Bonjour tout le monde');
     await flush();
     const el = source();
-    el.focus();
+    clickFocus(el);
     await flush();
     expect(selection(el)).toEqual(all(el));
     // The browser finishes the focusing click by placing the caret; its mouseup keeps the select-all.
@@ -274,7 +282,7 @@ describe('focusing a text area selects all of its text (#170 section 1)', () => 
     type('Bonjour tout le monde');
     await flush();
     const el = source();
-    el.focus();
+    clickFocus(el);
     await flush();
     expect(selection(el)).toEqual(all(el));
     // The user drags across part of the text during the focusing click.
@@ -282,6 +290,49 @@ describe('focusing a text area selects all of its text (#170 section 1)', () => 
     mouseup(el);
     await flush();
     expect(selection(el)).toEqual([2, 9]);
+  });
+
+  it('a field focused from the keyboard selects all, but the next click places the caret', async () => {
+    await start();
+    type('Bonjour tout le monde');
+    await flush();
+    const el = source();
+    el.blur();
+    // Tab into the field: a key press, then a focus with no press of the mouse before it.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    el.focus();
+    await flush();
+    expect(selection(el)).toEqual(all(el));
+    // The user's next click is in a field that already has the focus: it places the caret.
+    mousedown(el);
+    el.setSelectionRange(4, 4);
+    mouseup(el);
+    await flush();
+    expect(selection(el)).toEqual([4, 4]);
+  });
+
+  it('focus that comes back with the window keeps the selection the user had', async () => {
+    await start();
+    type('Bonjour tout le monde');
+    await flush();
+    const el = source();
+    clickFocus(el);
+    el.setSelectionRange(4, 4);
+    mouseup(el);
+    await flush();
+    el.setSelectionRange(4, 4);
+    mouseup(el);
+    await flush();
+    expect(selection(el)).toEqual([4, 4]);
+    // Another app comes forward: the field loses the focus with no element taking it, and the
+    // document no longer has the focus. When the window is active again, the field gets it back.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    hasFocus.mockReturnValue(true);
+    el.dispatchEvent(new FocusEvent('focus'));
+    await flush();
+    hasFocus.mockRestore();
+    expect(selection(el)).toEqual([4, 4]);
   });
 
   it('the result field: focus selects all of the translation', async () => {

@@ -57,6 +57,7 @@ vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', () 
   CancelTranslate: (id: string, engine: string) => h.cancel(id, engine),
   PlanSourceSwitch: (req: unknown) => h.plan(req),
   ReportSourceSwitchSkipped: (reason: string) => h.reportSkip(reason),
+  ReportHistorySkipped: vi.fn(async () => {}),
   CorrectSource: vi.fn(),
   CommitAutoHistory: (id: string) => h.commit(id),
   CorrectionAvailability: async () => ({ available: true, reason: '' }),
@@ -155,7 +156,7 @@ const lastReq = () =>
 
 /** A text arrives (the hotkey fill): it is put in the source pane and translated at once. */
 const fill = async (text: string) => {
-  h.fire('kai:input:fill', text);
+  h.fire('kai:input:fill', { text, source: 'copy_key' });
   await flush();
 };
 /** An engine reports for the request the window made last. */

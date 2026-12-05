@@ -611,11 +611,14 @@
   // Select all on focus (#170 section 1), for both text areas, like a browser address bar: focus
   // selects the whole text, and the mouseup of the click that gave the focus selects it again unless
   // the user dragged a selection of their own (keepSelectAllOnMouseUp decides). A later click in a
-  // field that has the focus behaves normally, and so does any click once a key was pressed (the
-  // window key chain ends the rule, so a field focused from the keyboard is not taken for a click).
+  // field that has the focus behaves normally. Only a focus that follows a press of the mouse in that
+  // field is a focusing click (pressedEl, set on mousedown, which comes before focus): a field
+  // focused from the keyboard (Tab, Shift+Tab) or by the program still selects all, but the user's
+  // next click in it places the caret. A key press also forgets a pending press.
   // A field that lost the focus only because the window did (another app came forward) gets it back
   // when the window is active again; that return is not a click into it, and its selection stays.
   let focusClickEl: HTMLTextAreaElement | null = null;
+  let pressedEl: HTMLTextAreaElement | null = null;
   let composing = false;
   let returningFocus: EventTarget | null = null;
   function onFieldFocus(e: FocusEvent) {
@@ -625,7 +628,11 @@
       return;
     }
     el.select();
-    focusClickEl = el;
+    focusClickEl = pressedEl === el ? el : null;
+    pressedEl = null;
+  }
+  function onFieldMouseDown(e: MouseEvent) {
+    pressedEl = e.currentTarget as HTMLTextAreaElement;
   }
   function onWindowFocusOut(e: FocusEvent) {
     returningFocus = e.relatedTarget === null && !document.hasFocus() ? e.target : null;
@@ -640,6 +647,7 @@
       composing,
     });
     focusClickEl = null;
+    pressedEl = null;
     if (keep) el.select();
   }
   // Cmd+A (#132): selects all of the source or the result field when the key press is in one of them,
@@ -707,6 +715,7 @@
   function onWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
     focusClickEl = null;
+    pressedEl = null;
     if (isStopShortcut(e)) {
       if (!awaiting) return;
       e.preventDefault();
@@ -2178,6 +2187,7 @@
           oncompositionend={onSourceCompositionEnd}
           onbeforeinput={onSourceBeforeInput}
           onfocus={onFieldFocus}
+          onmousedown={onFieldMouseDown}
           onmouseup={onFieldMouseUp}
           onblur={endTypingRun}
           placeholder={t('translate.placeholder')}></textarea>
@@ -2544,6 +2554,7 @@
               oncompositionstart={() => (composing = true)}
               oncompositionend={() => (composing = false)}
               onfocus={onFieldFocus}
+              onmousedown={onFieldMouseDown}
               onmouseup={onFieldMouseUp}
               placeholder={t('translate.noResult')}></textarea>
             {#if backShown}
