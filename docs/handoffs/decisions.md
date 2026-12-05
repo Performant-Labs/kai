@@ -1,5 +1,10 @@
 # Decision journal
 
+## 2026-12-04 — Pipeline runs stop at awaiting-merge (mergeMode manual)
+- Decided by the operator: Kai's Aftersight seed sets `"mergeMode": "manual"`. A run stops at `awaiting-merge`, and its pull request merges through the Mergify queue once every review finding is fixed or dismissed in writing.
+- Why: under the default `auto`, the pipeline's merge stage merged #233 (run F) as soon as its checks were green, with two PR-Agent findings unread and no issue closed. The merge stage reads neither the findings, the queue nor the `Closes` line (aftersight#3596).
+- Recorded in `.aftersight/project.json` and as a rule in `AGENTS.md` (PR #235). It applies to runs started after the seed is pushed to the server (`aftersight config push`).
+
 ## 2026-09-30 — The public home is Performant-Labs/kai; kai-private is archived
 - Decided by the owner: there is no private repository any more. Issues and pull requests go to `Performant-Labs/kai`, and `Performant-Labs/kai-private` is archived read-only (its issue and PR numbers in older comments refer to it). It was later deleted, so those links are dead.
 - Settled: the history was scrubbed (author and committer addresses, internal host names, home paths) and force-pushed to `Performant-Labs/kai`; the fork's previous upstream history is kept on the branch `upstream-history`; upstream's inherited tags were removed and ours pushed.
