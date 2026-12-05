@@ -77,5 +77,24 @@ not_listed "a rotated, gzipped day is read: its saved request is matched" req-ol
 line_has   "a rotated, gzipped day is read: its skipped request is listed" req-old-failed failed
 not_listed "only kai.log is read, not the other logs" req-frontend-decoy
 
+# An empty History: every request is listed, and the log lines are still read as log lines.
+empty="$tmp/empty.db"
+sqlite3 "$empty" 'CREATE TABLE history (id INTEGER PRIMARY KEY);'
+out="$(bash "$tool" --logs "$logs" --db "$empty" 2>&1)"; code=$?
+exit_is    "it runs on an empty History" 0
+listed     "with an empty History, a saved request is listed" req-saved
+line_has   "with an empty History, a skipped request keeps its reason" req-identity identity
+
+# A History far past the argument-list limit (about 1 MiB on macOS): 200,000 ids. The ids never go
+# through argv, so the tool still runs and still matches.
+big="$tmp/big.db"
+sqlite3 "$big" 'CREATE TABLE history (id INTEGER PRIMARY KEY);
+  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000)
+  INSERT INTO history (id) SELECT i FROM n;'
+out="$(bash "$tool" --logs "$logs" --db "$big" 2>&1)"; code=$?
+exit_is    "it runs on a History of 200,000 rows" 0
+not_listed "with 200,000 rows, a saved request is matched" req-saved
+listed     "with 200,000 rows, a request with no row is listed" req-silent
+
 if [[ $fail -ne 0 ]]; then echo "FAILED"; exit 1; fi
 echo "PASSED"

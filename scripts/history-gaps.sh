@@ -36,8 +36,11 @@ done
 [[ -f "$db" ]] || { echo "history-gaps: no History database at $db" >&2; exit 2; }
 command -v sqlite3 >/dev/null || { echo "history-gaps: sqlite3 is needed" >&2; exit 2; }
 
-# The rows History holds now, as one space-separated list.
-rows="$(sqlite3 -readonly "$db" 'SELECT id FROM history;' | tr '\n' ' ')"
+# The rows History holds now, one id per line, in a temp file awk reads first. Not through
+# `awk -v`: History only grows, and argv is capped (about 1 MiB on macOS).
+rowsfile="$(mktemp "${TMPDIR:-/tmp}/history-gaps.XXXXXX")"
+trap 'rm -f -- "$rowsfile"' EXIT
+sqlite3 -readonly "$db" 'SELECT id FROM history;' >"$rowsfile"
 
 # The rotated days, then the current kai.log; a missing kind of file is simply skipped.
 read_logs() {
@@ -53,11 +56,8 @@ read_logs() {
 # The attributes are literal key=value tokens after the quoted, localized message, so the lines
 # are read by their keys only. A request is any id that has a request line (trigger=) or a history
 # line (history=).
-read_logs | awk -v rows="$rows" '
-  BEGIN {
-    n = split(rows, ids, " ")
-    for (i = 1; i <= n; i++) if (ids[i] != "") inhistory[ids[i]] = 1
-  }
+read_logs | awk -v rowsfile="$rowsfile" '
+  FILENAME == rowsfile { if ($1 != "") inhistory[$1] = 1; next }
   {
     id = ""; trig = ""; hist = ""; row = ""; reason = ""
     for (i = 1; i <= NF; i++) {
@@ -88,4 +88,4 @@ read_logs | awk -v rows="$rows" '
       print line
     }
   }
-'
+' "$rowsfile" -

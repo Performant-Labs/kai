@@ -1217,9 +1217,15 @@
 
   // A paste, or a result that arrived after the request went out: translate only when it switched.
   // trigger names which one, for the request it may start (issue #128).
-  function translateIfSwitched(text: string, trigger: Trigger, detected = '') {
+  // When it does not switch, nothing translates and doTranslate never resets the word, so it is
+  // cleared here: it must not name a later request that set no word of its own.
+  async function translateIfSwitched(text: string, trigger: Trigger, detected = '') {
     nextTrigger = trigger;
-    return switcher.translateIfSwitched(text, detected);
+    try {
+      await switcher.translateIfSwitched(text, detected);
+    } finally {
+      if (nextTrigger === trigger) nextTrigger = Trigger.$zero;
+    }
   }
 
   // Swap the two languages and translate back (issue #13, DeepL style). swapPair already holds the
