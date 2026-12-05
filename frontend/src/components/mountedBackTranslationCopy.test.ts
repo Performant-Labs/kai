@@ -84,6 +84,7 @@ vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', () => 
 
 import TranslateWindow from './TranslateWindow.svelte';
 import { backTranslateOn } from '../stores/backTranslate';
+import { autoTranslateOn } from '../stores/autoTranslate';
 
 const SOURCE = 'Necesito hacer el seguimiento con el cliente';
 const RESULT = 'I need to follow up with the client';
@@ -110,6 +111,20 @@ const backCopyBtn = () =>
 const headerCopyBtn = () =>
   target.querySelector(`button[aria-label="${en.translate.copy}"]`) as HTMLButtonElement | null;
 const toast = () => target.querySelector('.u-toast');
+// Issue #211 (#133): the control that puts the back-translation into the From field.
+const useBackBtn = () =>
+  target.querySelector('[data-testid="back-translation-use"]') as HTMLButtonElement | null;
+/** Clicks the use-as-source control, which must be on screen. */
+const useBack = async () => {
+  const b = useBackBtn();
+  expect(b, 'the back-translation block must contain a use-as-source button').not.toBeNull();
+  b!.click();
+  await settle();
+};
+const fromSel = () => target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const toSel = () => target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
+const undoBtn = () => target.querySelector(`button[aria-label="${en.translate.undo}"]`) as HTMLButtonElement;
+const redoBtn = () => target.querySelector(`button[aria-label="${en.translate.redo}"]`) as HTMLButtonElement;
 
 /** A result lands for the request the window made last. */
 const landResult = async () => {
@@ -146,6 +161,8 @@ beforeEach(() => {
   // The switch under test needs the back-translation feature on; its own default and
   // persistence are pinned by backTranslationWiring.test.ts.
   backTranslateOn.set(true);
+  // The stores are module singletons: put "Translate as I type" back to its default (on) for every test.
+  autoTranslateOn.set(true);
   h.handlers.clear();
   for (const f of [h.plan, h.learn, h.saveConfig, h.translate, h.back, h.setClipboard])
     f.mockReset();
@@ -221,6 +238,7 @@ describe('the back-translation copy control (issue #8)', () => {
     await translateWithBack();
     expect(target.querySelector('[data-testid="back-translation-pending"]')).not.toBeNull();
     expect(backCopyBtn()).toBeNull();
+    expect(useBackBtn()).toBeNull(); // #133: no use-as-source button while working
   });
 
   it('is absent when the answer is not a usable back-translation', async () => {
@@ -229,6 +247,7 @@ describe('the back-translation copy control (issue #8)', () => {
     await translateWithBack();
     expect(backBlock()).toBeNull();
     expect(backCopyBtn()).toBeNull();
+    expect(useBackBtn()).toBeNull(); // #133: none for a failed or empty answer
   });
 
   it('is absent with the toggle off, and nothing is even asked of the backend', async () => {
@@ -238,5 +257,79 @@ describe('the back-translation copy control (issue #8)', () => {
     expect(h.back).not.toHaveBeenCalled();
     expect(backBlock()).toBeNull();
     expect(backCopyBtn()).toBeNull();
+    expect(useBackBtn()).toBeNull(); // #133: none with the toggle off
+  });
+});
+
+// Issue #211 (#133): a button beside Copy-back puts the back-translation into the From field. It
+// writes through the window's one source writer as a program change (its own undo step), touches
+// neither the clipboard nor the languages, and then the normal source-change rules apply as for a
+// paste: with "Translate as I type" on the new text is translated at once, with it off nothing starts.
+// It exists only while the block does (the absent cases above check it too). The pure rule (which
+// text moves, when there is a button) is pinned in utils/backTranslation.test.ts (backMoveText).
+describe('the use-as-source control (issue #133)', () => {
+  it('sits beside Copy-back, in the same row, as an icon button with its own tooltip', async () => {
+    await start({});
+    await translateWithBack();
+    const btn = useBackBtn();
+    expect(btn, 'the back-translation block must contain a use-as-source button').not.toBeNull();
+    expect(backBlock()!.contains(btn!)).toBe(true);
+    expect(btn!.parentElement).toBe(backCopyBtn()!.parentElement);
+    expect(btn!.className).toContain('u-icon-btn');
+    expect(btn!.getAttribute('aria-label')).toBe(en.translate.useBack);
+    expect(btn!.getAttribute('title')).toBe(en.translate.useBack);
+    expect(btn!.querySelector('svg')).not.toBeNull();
+  });
+
+  it('puts exactly the back-translation into the From field: no clipboard write, both languages unchanged, nothing saved or taught', async () => {
+    autoTranslateOn.set(false);
+    await start({});
+    await translateWithBack();
+    const pair = [fromSel().value, toSel().value];
+    h.setClipboard.mockClear();
+    h.saveConfig.mockClear();
+    h.learn.mockClear();
+    await useBack();
+    expect(source().value).toBe(BACK);
+    expect(h.setClipboard).not.toHaveBeenCalled();
+    expect(toast()).toBeNull();
+    expect([fromSel().value, toSel().value]).toEqual(pair);
+    expect(h.saveConfig).not.toHaveBeenCalled();
+    expect(h.learn).not.toHaveBeenCalled();
+  });
+
+  it('is its own undo step: Undo brings the old From text back, Redo the back-translation', async () => {
+    autoTranslateOn.set(false);
+    await start({});
+    await translateWithBack();
+    await useBack();
+    undoBtn().click();
+    await settle();
+    expect(source().value).toBe(SOURCE);
+    redoBtn().click();
+    await settle();
+    expect(source().value).toBe(BACK);
+  });
+
+  it('with "Translate as I type" off, no request starts', async () => {
+    autoTranslateOn.set(false);
+    await start({});
+    await translateWithBack();
+    const requests = h.translate.mock.calls.length;
+    await useBack();
+    // Longer than the typing pause, in case anything waited for one.
+    await new Promise((r) => setTimeout(r, 700));
+    await settle();
+    expect(source().value).toBe(BACK);
+    expect(h.translate.mock.calls.length).toBe(requests);
+  });
+
+  it('with "Translate as I type" on, the new text is translated at once, as a paste would be', async () => {
+    await start({});
+    await translateWithBack();
+    const requests = h.translate.mock.calls.length;
+    await useBack();
+    expect(h.translate.mock.calls.length).toBe(requests + 1);
+    expect(h.translate.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ text: BACK, auto: true }));
   });
 });

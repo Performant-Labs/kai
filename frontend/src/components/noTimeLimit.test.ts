@@ -77,8 +77,10 @@ describe('translate window request lifecycle (criteria 12, 14)', () => {
     expect(translateWindow).toMatch(/\{awaiting( \|\| correcting)? \? t\('common\.loading'\) : t\('translate\.button'\)\}/);
     expect(translateWindow).not.toMatch(/disabled=\{loading \|\| !input\.trim\(\)\}/);
   });
-  it('the request-level Cancel calls CancelTranslate(requestId, "") and only shows while the request is open', () => {
-    expect(translateWindow).toMatch(/CancelTranslate\(requestId, ''\)/);
+  // Issue #211 loosens this on purpose: the Stop (the same Cancel control) may capture the request id
+  // before it ends the wait, so the id's local name is F's. The behaviour is pinned in mountedStop.test.ts.
+  it('the request-level Cancel cancels the whole request through the backend and only shows while the request is open', () => {
+    expect(translateWindow).toMatch(/CancelTranslate\(\w+, ''\)/);
     expect(translateWindow).toMatch(/\{#if awaiting\}[\s\S]{0,600}t\('translate\.cancel'\)/);
   });
   it('the active engine placeholder carries a per-engine Cancel', () => {
@@ -101,12 +103,13 @@ describe('translate window request lifecycle (criteria 12, 14)', () => {
 });
 
 describe('cancelled is not failed, on every surface (criterion 13)', () => {
-  it('the translate pane has a cancelled branch with muted copy, never the failure copy or danger colour', () => {
-    const m = translateWindow.match(/pane === 'cancelled'\}?[\s\S]*?(?=\{:else if|\{\/if\})/);
-    expect(m, "no pane === 'cancelled' branch").not.toBeNull();
-    expect(m![0]).toContain("t('translate.cancelled')");
-    expect(m![0]).not.toContain('translate.failed');
-    expect(m![0]).not.toContain('--app-danger');
+  // Issue #211 (#170 section 7) rewrites this on purpose: a stopped engine shows its previous result
+  // or the idle pane, so the window's cancelled pane branch and its cancelled-partial note can no
+  // longer be reached and are removed. "Cancelled" is now the Stop's toast (same key).
+  it('the translate pane has no cancelled branch and no cancelled-partial note; the Stop toast keeps the key', () => {
+    expect(translateWindow).not.toMatch(/pane === 'cancelled'/);
+    expect(translateWindow).not.toMatch(/activeResult\??\.cancelled/);
+    expect(translateWindow).toContain("t('translate.cancelled')");
   });
   it('the cancelled dot has its own tooltip copy', () => {
     expect(translateWindow).toContain("t('translate.engineCancelled')");

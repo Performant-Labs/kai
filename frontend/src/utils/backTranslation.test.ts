@@ -9,6 +9,7 @@ import {
   type BackAnswer,
   type BoundBack,
 } from './backTranslation.ts';
+import * as bt from './backTranslation.ts';
 
 // Issue #56: the pure decisions between the backend's BackTranslate answers and the result pane.
 // Which engine answers, the cancel and the history rule are the backend's (tested in Go); this
@@ -127,5 +128,36 @@ describe('acceptBack and backShownFor', () => {
     expect(needsBack(b, 'I need', 'google')).toBe(false);
     expect(needsBack(b, 'I need it', 'google')).toBe(true);
     expect(needsBack(null, 'I need', 'google')).toBe(true);
+  });
+});
+
+// Issue #211 (#133): the "move" rule, beside backShownFor. The button that puts the back-translation
+// into the From field moves exactly the text of the back-translation on screen, and only while one
+// is on screen: backMoveText returns that text, or null when there is no button (nothing asked yet,
+// still working, a failed or empty answer, which acceptBack turns into null, or a back-translation
+// made for another displayed text or engine, i.e. stale). Never the translation above it.
+describe('backMoveText (#133)', () => {
+  const move = (b: BoundBack | null, displayed: string, engine: string): string | null => {
+    const f = (bt as Record<string, unknown>).backMoveText;
+    expect(typeof f, 'utils/backTranslation.ts must export backMoveText()').toBe('function');
+    return (f as typeof move)(b, displayed, engine);
+  };
+  const shown = acceptBack(answer({ result: '  Necesito los puntos clave  ' }), 'I need the bullet points', 'google', 'es')!;
+
+  it('moves exactly the back-translation on screen (as accepted, trimmed), never the translation', () => {
+    expect(move(shown, 'I need the bullet points', 'google')).toBe('Necesito los puntos clave');
+  });
+
+  it('has nothing to move while no back-translation is on screen: none yet, working, failed or empty', () => {
+    expect(move(null, 'I need the bullet points', 'google')).toBeNull();
+    const failed = acceptBack(answer({ status: 'failed', result: '' }), 'I need the bullet points', 'google', 'es');
+    expect(move(failed, 'I need the bullet points', 'google')).toBeNull();
+    const empty = acceptBack(answer({ result: '   ' }), 'I need the bullet points', 'google', 'es');
+    expect(move(empty, 'I need the bullet points', 'google')).toBeNull();
+  });
+
+  it('has nothing to move when the back-translation is stale: another displayed text or another engine', () => {
+    expect(move(shown, 'I need the bullet points, please', 'google')).toBeNull();
+    expect(move(shown, 'I need the bullet points', 'deepl')).toBeNull();
   });
 });
