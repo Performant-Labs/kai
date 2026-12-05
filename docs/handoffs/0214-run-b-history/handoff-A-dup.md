@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04
 **Branch:** issue-0214-run-b-history
-**Diff base:** 7a86481d3063f545f1ff1d4742e3f4225da93395   **Diff head:** c0977c9549407c29d2344eaddcbb0bd7b963081a
+**Diff base:** 7a86481d3063f545f1ff1d4742e3f4225da93395   **Diff head:** cea527e63ad82953147d2dd9dbe78bc927bcdd0d
 **Reuse map:** the map inside docs/handoffs/0214-run-b-history/handoff-A.md (there is no survey.md in this run)
 **Verdict:** PASS
 
@@ -26,4 +26,21 @@ F extended the objects the map named and built no parallel path. The new lines g
 No duplication; the extension is clean. No architectural drift was introduced beyond what the up-front review settled.
 
 ## Notes for F
+None (PASS).
+
+## Round 2 (after S's REWORK, test-only repair)
+
+**Range re-checked:** c0977c9..cea527e (the earlier PASS covered 7a86481..c0977c9). **Verdict: PASS.**
+
+The only non-handoff file changed since the first gate is `internal/translate/activity_log_test.go` (+63 lines). No production file moved, so the earlier analysis of the production diff stands.
+
+The repair adds three subtests: `superseded` and `store_failed` in `TestEveryHistorySkipReasonIsLoggedWithTheRequest`, and "the commit of the newest request that failed" in `TestAnAutomaticRequestThatWasReplacedIsLoggedAsSuperseded`. They extend the existing test functions and use the helpers already in the package (`newCancelService`, `captureActivity`, `settled`, `reqJSON`, `probeEngine`, `failingEngine`, `fakeEngine`, `okResult`). The diff defines no new helper, fixture or test file, so there is no parallel test scaffold.
+
+| # | Severity | File:line | Finding | Suggested fix |
+|---|---|---|---|---|
+| 4 | warn | `internal/translate/activity_log_test.go` (`superseded` subtest) | The blocked-first-request setup follows `TestSupersededRequestEmitsNothing` in `service_cancel_test.go`, as S's note said to, and is written inline here. A third copy of that shape would justify one shared helper. | None now. |
+
+No duplication; the extension is clean. No architectural drift was introduced during the rework.
+
+## Notes for F (round 2)
 None (PASS).
