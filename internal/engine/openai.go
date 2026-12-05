@@ -124,20 +124,28 @@ func (o *openaiTranslator) Prompt(ctx context.Context, system, user string) (str
 		// The SDK's error type carries the status code and message for a clearer report.
 		// errors.As handles wrapped errors (errorlint).
 		if apiErr, ok := errors.AsType[*openai.Error](err); ok {
+			he := openaiHTTPError(apiErr)
 			// 410 Gone: OpenAI's standard response for "retired/deprecated models"; but
 			// self-hosted compatible services (vLLM / ollama etc.) may also return 410 with
 			// unfixed semantics. So instead of bluntly claiming "model retired", pass through
 			// the API's real message and hint to check the endpoint/model match.
 			if apiErr.StatusCode == http.StatusGone {
-				return "", fmt.Errorf(i18n.T("err.openai_model_gone"), o.model, apiErr.Message)
+				return "", withText(fmt.Sprintf(i18n.T("err.openai_model_gone"), o.model, apiErr.Message), he)
 			}
-			return "", fmt.Errorf(i18n.T("err.openai_api_error"), apiErr.Message)
+			return "", withText(fmt.Sprintf(i18n.T("err.openai_api_error"), apiErr.Message), he)
 		}
 		return "", fmt.Errorf("%s: %w", i18n.T("err.openai_do"), err)
 	}
 
 	if len(completion.Choices) == 0 {
 		return "", fmt.Errorf(i18n.T("err.openai_api_status"), "no choices")
+	}
+
+	// finish_reason "length": the answer stopped at the output token cap, so what came back is a
+	// cut-off translation, not a whole one (issue #146). It is reported as text too long rather than
+	// passed off as a success; any other reason (stop, content_filter, ...) is the answer as it is.
+	if reason := completion.Choices[0].FinishReason; reason == openaiFinishLength {
+		return "", truncatedOutputError(i18n.T("err.openai_api_error"), "finish_reason", reason)
 	}
 
 	msg := completion.Choices[0].Message
@@ -149,6 +157,29 @@ func (o *openaiTranslator) Prompt(ctx context.Context, system, user string) (str
 		result = strings.TrimSpace(msg.Refusal)
 	}
 	return result, nil
+}
+
+// openaiFinishLength is the finish_reason of a choice that stopped at the output token cap,
+// https://platform.openai.com/docs/api-reference/chat/object ("length" if the maximum number of
+// tokens specified in the request was reached).
+const openaiFinishLength = "length"
+
+// openaiHTTPError turns the SDK's API error into the typed engine error (issue #146), so the
+// classifier reads its status rather than the message text. Code is the provider's error code, or
+// its type when the body carried no code; Message is the provider's own message, never the raw
+// body. The status map covers every category but one: OpenAI answers an exhausted balance with 429
+// and the code (or type) insufficient_quota, which is out of credits, not a rate limit
+// (https://platform.openai.com/docs/guides/error-codes#api-errors), so that one sets Kind.
+func openaiHTTPError(apiErr *openai.Error) *HTTPError {
+	code := apiErr.Code
+	if code == "" {
+		code = apiErr.Type
+	}
+	he := &HTTPError{Status: apiErr.StatusCode, Code: code, Message: apiErr.Message}
+	if apiErr.Code == "insufficient_quota" || apiErr.Type == "insufficient_quota" {
+		he.Kind = model.ErrorKindQuota
+	}
+	return he
 }
 
 // srcName/dstName convert internal language codes into natural-language names LLMs understand

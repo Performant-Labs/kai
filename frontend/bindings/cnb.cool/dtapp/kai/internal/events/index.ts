@@ -3,6 +3,7 @@
 
 export type {
     HistoryUsePayload,
+    InputFillPayload,
     LocaleChangedPayload,
     ScreenshotRetranslatePayload,
     ThemeChangedPayload,

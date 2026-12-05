@@ -18,10 +18,7 @@ import (
 func TestDefaultEngineConfigRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("NewService: %v", err)
-	}
+	svc := newTestService(t, dir)
 
 	cfg := svc.Get()
 	cfg.DefaultEngine = "google"
@@ -30,10 +27,7 @@ func TestDefaultEngineConfigRoundtrip(t *testing.T) {
 	}
 
 	// Fresh instance re-reads from disk: default_engine must round-trip from settings.json.
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatalf("second NewService: %v", err)
-	}
+	svc2 := newTestService(t, dir)
 	if got := svc2.Get().DefaultEngine; got != "google" {
 		t.Fatalf("default_engine disk roundtrip failed: want %q, got %q (settings service did not persist default_engine)", "google", got)
 	}

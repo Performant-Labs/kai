@@ -13,12 +13,14 @@ import (
 // it as "copy (detail)". It is untagged and pure, so it is testable on any OS; apple_darwin.go calls
 // it after logging the failure.
 //
-// The one structured signal is no_source_lang, auto-detect found no installed source pack, which is
-// a language-pair problem the bridge already identifies: it wraps ErrUnsupportedPair, so the
-// classifier reports "pair" without reading text. apple_translate carries the OS's own
-// localizedDescription as its detail, so it stays text-only: the classifier's substring fallback
-// catches "Unable to Translate" on an English macOS (a Swift-side fix is a follow-up, brief D6d).
-// Any other code falls back to the generic engine copy, never exposing the raw code to the user.
+// Two codes are language-pair problems the bridge already identifies, and both wrap
+// ErrUnsupportedPair, so the classifier reports "pair" without reading text: no_source_lang
+// (auto-detect found no installed source pack) and unsupported_pair (issue #201: the Translation
+// framework refused the pair or its language pack is not installed, identified on the Swift side by
+// its TranslationError case, so it holds in any macOS language). apple_translate is any other
+// framework failure; it carries the OS's own localizedDescription as its detail and stays an engine
+// error. Any other code falls back to the generic engine copy, never exposing the raw code to the
+// user.
 //
 // from is the source language the bridge detected before the framework failed (issue #80), the bare
 // language code its success path also returns; empty when the source was pinned or nothing was
@@ -35,6 +37,9 @@ func appleBridgeError(code, detail, from string) error {
 		msg = i18n.T("err.apple_target_required")
 	case swiftbridge.BridgeErrNoSourceLang:
 		msg = i18n.T("err.apple_no_source_lang")
+		cause = ErrUnsupportedPair
+	case swiftbridge.BridgeErrUnsupportedPair:
+		msg = i18n.T("err.apple_unsupported_pair")
 		cause = ErrUnsupportedPair
 	default: // BridgeErrAppleTranslate and unknown codes
 		msg = i18n.T("err.apple_translate_engine")

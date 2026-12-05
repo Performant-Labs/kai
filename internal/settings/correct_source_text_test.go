@@ -44,18 +44,12 @@ func TestCorrectSourceTextExplicitTrueAndRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"correct_source_text":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	if !svc.Get().CorrectSourceText {
 		t.Fatal("explicit true reads as off")
 	}
 	// The startup re-save must keep it on, and a second load must read the file back as on.
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc2 := newTestService(t, dir)
 	if !svc2.Get().CorrectSourceText {
 		t.Fatal("true did not survive the save/load round trip")
 	}
@@ -63,10 +57,7 @@ func TestCorrectSourceTextExplicitTrueAndRoundTrip(t *testing.T) {
 	if err := svc2.Save(); err != nil {
 		t.Fatal(err)
 	}
-	svc3, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc3 := newTestService(t, dir)
 	if svc3.Get().CorrectSourceText {
 		t.Fatal("false did not survive the save/load round trip")
 	}

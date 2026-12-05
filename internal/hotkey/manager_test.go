@@ -1,6 +1,7 @@
 package hotkey
 
 import (
+	"encoding/json"
 	"log/slog"
 	"testing"
 	"time"
@@ -24,9 +25,32 @@ func TestCopyKeyOutcome_CapturedText_EmitsInputFill(t *testing.T) {
 	if event != events.EventInputFill {
 		t.Fatalf("event = %q, want %q", event, events.EventInputFill)
 	}
-	if len(args) != 1 || args[0] != "the captured selection" {
-		t.Fatalf("args = %#v, want [%q]", args, "the captured selection")
+	if text, source := fillOf(t, args); text != "the captured selection" || source != "copy_key" {
+		t.Fatalf("fill = {text:%q source:%q}, want {text:%q source:\"copy_key\"}", text, source, "the captured selection")
 	}
+}
+
+// fillOf reads an EventInputFill payload the way the window receives it, as JSON (issue #128):
+// an object carrying the text and the fixed word naming where it came from (copy_key,
+// auto_clipboard or double_copy), which the window sends on as the request's trigger. A bare
+// string payload, the pre-#128 shape, fails here.
+func fillOf(t *testing.T, args []any) (text, source string) {
+	t.Helper()
+	if len(args) != 1 {
+		t.Fatalf("EventInputFill args = %#v, want one payload", args)
+	}
+	b, err := json.Marshal(args[0])
+	if err != nil {
+		t.Fatalf("EventInputFill payload %#v does not marshal: %v", args[0], err)
+	}
+	var p struct {
+		Text   string `json:"text"`
+		Source string `json:"source"`
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatalf("EventInputFill payload is %s, want an object {text, source} (issue #128): %v", b, err)
+	}
+	return p.Text, p.Source
 }
 
 func TestCopyKeyOutcome_EmptyCapture_EmitsCopyKeyFailed(t *testing.T) {
@@ -63,8 +87,8 @@ func TestEmitCopyKeyOutcome_CapturedText(t *testing.T) {
 	if e.name != events.EventInputFill {
 		t.Fatalf("emitted %q, want %q", e.name, events.EventInputFill)
 	}
-	if len(e.args) != 1 || e.args[0] != "hello" {
-		t.Fatalf("args = %#v, want [%q]", e.args, "hello")
+	if text, source := fillOf(t, e.args); text != "hello" || source != "copy_key" {
+		t.Fatalf("fill = {text:%q source:%q}, want {text:\"hello\" source:\"copy_key\"}", text, source)
 	}
 }
 
@@ -98,8 +122,11 @@ func TestTriggerCopyKey_CapturedText_ShowsWindowAndEmitsFill(t *testing.T) {
 	if w.shows != 1 || w.focuses != 1 {
 		t.Fatalf("shows=%d focuses=%d, want 1/1", w.shows, w.focuses)
 	}
-	if e.n != 1 || e.name != events.EventInputFill || len(e.args) != 1 || e.args[0] != "sel" {
+	if e.n != 1 || e.name != events.EventInputFill {
 		t.Fatalf("emit = %d %q %#v", e.n, e.name, e.args)
+	}
+	if text, source := fillOf(t, e.args); text != "sel" || source != "copy_key" {
+		t.Fatalf("fill = {text:%q source:%q}, want {text:\"sel\" source:\"copy_key\"}", text, source)
 	}
 }
 
@@ -132,7 +159,7 @@ func TestTriggerCopyKey_OverlappingCallIsSkipped(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("first call never finished")
 	}
-	if e.n != 1 || e.args[0] != "first" {
+	if text, _ := fillOf(t, e.args); e.n != 1 || text != "first" {
 		t.Fatalf("emit count=%d args=%#v, want only the first call's fill", e.n, e.args)
 	}
 	// Guard released: a later call runs normally.
@@ -140,6 +167,21 @@ func TestTriggerCopyKey_OverlappingCallIsSkipped(t *testing.T) {
 	h.triggerCopyKey(w3, e, func() (string, error) { return "third", nil })
 	if w3.shows != 1 {
 		t.Fatal("guard was not released after the first call finished")
+	}
+}
+
+// Issue #176: a copy key whose copy never arrived (old text still on the clipboard) comes back as
+// ("", execkey.ErrStaleClipboard). It ends in the ordinary copy-key failure toast, exactly once:
+// no fill (the old text must never reach the input box) and no Accessibility message (the key was
+// posted, so the permission is not the problem).
+func TestTriggerCopyKey_StaleCopy_EmitsCopyKeyFailedNotTheOldTextOrThePermissionMessage(t *testing.T) {
+	h, w, e := newTestManager(), &fakeWindow{}, &fakeEmitter{}
+	h.triggerCopyKey(w, e, func() (string, error) { return "", execkey.ErrStaleClipboard })
+	if w.shows != 1 || w.focuses != 1 {
+		t.Fatalf("shows=%d focuses=%d, want 1/1", w.shows, w.focuses)
+	}
+	if e.n != 1 || e.name != events.EventCopyKeyFailed || len(e.args) != 0 {
+		t.Fatalf("emit = %d %q %#v, want exactly one %q with no payload", e.n, e.name, e.args, events.EventCopyKeyFailed)
 	}
 }
 
@@ -204,20 +246,27 @@ type fakeWin struct{ shown, focused int }
 func (f *fakeWin) Show() application.Window { f.shown++; return nil }
 func (f *fakeWin) Focus()                   { f.focused++ }
 
-func TestShowAndFill_ShowsThenEmitsInputFill(t *testing.T) {
+// The two clipboard arrivals go through showAndFill, and each names itself in the fill (issue
+// #128), so the window can say which trigger started the translation.
+func TestDeliverAutoClipboard_ShowsThenFillsNamingTheAutoClipboard(t *testing.T) {
 	w, e := &fakeWin{}, &fakeEmitter{}
-	showAndFill(w, e, "hola mundo")
+	h := &Manager{log: slog.Default()}
+	h.deliverAutoClipboard(w, e, "hola mundo")
 	if w.shown != 1 || w.focused != 1 {
 		t.Fatalf("shown=%d focused=%d, want 1 and 1", w.shown, w.focused)
 	}
-	if e.n != 1 || e.name != events.EventInputFill || len(e.args) != 1 || e.args[0] != "hola mundo" {
-		t.Fatalf("emitted %q %#v (%d times), want one EventInputFill with the text", e.name, e.args, e.n)
+	if e.n != 1 || e.name != events.EventInputFill {
+		t.Fatalf("emitted %q %#v (%d times), want one EventInputFill", e.name, e.args, e.n)
+	}
+	if text, source := fillOf(t, e.args); text != "hola mundo" || source != "auto_clipboard" {
+		t.Fatalf("fill = {text:%q source:%q}, want {text:\"hola mundo\" source:\"auto_clipboard\"}", text, source)
 	}
 }
 
-func TestShowAndFill_EmptyTextShowsButEmitsNothing(t *testing.T) {
+func TestDeliverAutoClipboard_EmptyTextShowsButEmitsNothing(t *testing.T) {
 	w, e := &fakeWin{}, &fakeEmitter{}
-	showAndFill(w, e, "")
+	h := &Manager{log: slog.Default()}
+	h.deliverAutoClipboard(w, e, "")
 	if w.shown != 1 || e.n != 0 {
 		t.Fatalf("shown=%d emits=%d, want the window shown and nothing emitted", w.shown, e.n)
 	}
@@ -227,8 +276,11 @@ func TestDeliverDoubleCopy_UsesTheSharedFillPathOnTheTranslateWindow(t *testing.
 	w, e := &fakeWin{}, &fakeEmitter{}
 	h := &Manager{log: slog.Default(), mainWindow: func() application.Window { return nil }}
 	h.deliverDoubleCopy(w, e, "bonjour")
-	if w.shown != 1 || e.name != events.EventInputFill || e.args[0] != "bonjour" {
+	if w.shown != 1 || e.name != events.EventInputFill {
 		t.Fatalf("shown=%d emitted=%q %#v", w.shown, e.name, e.args)
+	}
+	if text, source := fillOf(t, e.args); text != "bonjour" || source != "double_copy" {
+		t.Fatalf("fill = {text:%q source:%q}, want {text:\"bonjour\" source:\"double_copy\"}", text, source)
 	}
 }
 

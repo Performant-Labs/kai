@@ -57,8 +57,10 @@ func checkInputLength(text string) error {
 //  4. context.DeadlineExceeded, net.Error -> network
 //
 // Only then does it fall back to substring matching on the error text (classifyText), which stays
-// for text-only errors: Apple's apple_translate detail, and every engine error that has not been
-// given a structured cause yet. A nil error is an engine error.
+// for text-only errors: Apple's apple_translate detail (a framework failure the bridge could not
+// identify by case; the pair cases arrive as unsupported_pair, which wraps ErrUnsupportedPair), and
+// every engine error that has not been given a structured cause yet. A nil error is an engine
+// error.
 func ClassifyEngineError(err error) string {
 	if err == nil {
 		return model.ErrorKindEngine

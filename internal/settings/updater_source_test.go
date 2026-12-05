@@ -23,6 +23,9 @@ func TestSavedCnbUpdaterSourceMigratesOnLoad(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewService: %v", err)
 		}
+		// Issue #186: close both services before t.TempDir()'s RemoveAll (cleanups run last in,
+		// first out), so no watcher is left inside the directory when it is removed.
+		closeOnCleanup(t, svc)
 		svc.Get().Updater.Source = c.saved
 		if err := svc.Save(); err != nil {
 			t.Fatalf("Save: %v", err)
@@ -31,6 +34,7 @@ func TestSavedCnbUpdaterSourceMigratesOnLoad(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reload with saved source %q must not fail: %v", c.saved, err)
 		}
+		closeOnCleanup(t, svc2)
 		if got := svc2.Get().Updater.Source; got != c.want {
 			t.Errorf("saved source %q: loaded %q, want %q", c.saved, got, c.want)
 		}

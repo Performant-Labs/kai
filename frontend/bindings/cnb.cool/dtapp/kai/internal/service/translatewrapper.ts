@@ -77,6 +77,18 @@ export function PlanSourceSwitch(req: model$0.SourceSwitchRequest): $Cancellable
 }
 
 /**
+ * ReportHistorySkipped writes a history decision only the window makes to the main log, as the
+ * history line of request requestID (issue #128): the window declines to commit an automatic
+ * translation whose text changed before its commit (reason auto_not_committed), so the backend never
+ * hears of it otherwise. Like ReportSourceSwitchSkipped (issue #16) neither argument can carry text
+ * into the log: the reason is a snake_case word and the id must look like a request id, and anything
+ * else is logged as invalid.
+ */
+export function ReportHistorySkipped(requestID: string, reason: string): $CancellablePromise<void> {
+    return $Call.ByID(1489485098, requestID, reason);
+}
+
+/**
  * ReportSourceSwitchSkipped writes the window's own reason for not switching (the frontend drops a
  * plan when the text or the pair changed while it was computed, or the language is not offered) to
  * the main log, next to the backend's decision line, so one file tells the whole story (issue #16).

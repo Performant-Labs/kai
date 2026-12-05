@@ -502,6 +502,14 @@ export interface TranslateRequest {
      * several pauses leaves one row, not one per pause.
      */
     "auto"?: boolean;
+
+    /**
+     * Trigger names what started the request (issue #128), so kai.log can say it: the window sets
+     * it at each of its ways in, and the screenshot flows set their own. It is a fixed word (the
+     * Trigger* constants); the backend logs anything else as invalid, never as sent. It is
+     * independent of Auto, which only decides when the history is written.
+     */
+    "trigger"?: Trigger;
 }
 
 /**
@@ -594,3 +602,75 @@ export interface TranslateResult {
      */
     "notice"?: string;
 }
+
+/**
+ * Trigger is what started a translation request (issue #128). The values are the wire format: the
+ * window sends them in TranslateRequest.Trigger, a fill names its source with one
+ * (events.InputFillPayload), and kai.log writes them as trigger=<word>.
+ */
+export enum Trigger {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * the Translate button
+     */
+    TriggerButton = "button",
+
+    /**
+     * the Cmd+Enter shortcut
+     */
+    TriggerCmdEnter = "cmd_enter",
+
+    /**
+     * translate-as-you-type, after a pause (issue #57)
+     */
+    TriggerAuto = "auto",
+
+    /**
+     * the hotkey's copy-key capture of the selection
+     */
+    TriggerCopyKey = "copy_key",
+
+    /**
+     * the hotkey's auto-clipboard read
+     */
+    TriggerAutoClipboard = "auto_clipboard",
+
+    /**
+     * a double Cmd+C (issue #199)
+     */
+    TriggerDoubleCopy = "double_copy",
+
+    /**
+     * a paste or drop that switched the pair (issue #200)
+     */
+    TriggerPaste = "paste",
+
+    /**
+     * a result that named another source language (issue #161)
+     */
+    TriggerDetectedSource = "detected_source",
+
+    /**
+     * the swap-languages button (issue #13)
+     */
+    TriggerSwap = "swap",
+
+    /**
+     * "translate the original" instead of its correction (issue #208)
+     */
+    TriggerOriginal = "original",
+
+    /**
+     * a screenshot translation
+     */
+    TriggerScreenshot = "screenshot",
+
+    /**
+     * a screenshot retranslated after a language change
+     */
+    TriggerScreenshotRetranslate = "screenshot_retranslate",
+};

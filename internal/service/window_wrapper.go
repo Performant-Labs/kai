@@ -203,7 +203,9 @@ func (w *WindowWrapper) ShowSettings() {
 // request it has; only its always-on-top level drops, and its close-side counterpart (the
 // EventWindowClosing broadcast in main.go) re-applies the pin when the history window closes.
 // The levelling rule itself lives in showHistory, so it is testable without a running app.
+// Opening History is one of the user actions kai.log records (issue #128).
 func (w *WindowWrapper) ShowHistory() {
+	slog.Info(i18n.T("log.user_action"), "action", "history_opened")
 	showHistory(w.translateWindow(), func() { showAndFocus(w.historyWindow()) })
 }
 

@@ -108,10 +108,7 @@ func TestFontSizeAllowedValuesAreKept(t *testing.T) {
 
 func TestFontSizePersistsAcrossReload(t *testing.T) {
 	dir := t.TempDir()
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	svc.Get().FontSize = 160
 	if err := svc.Save(); err != nil {
 		t.Fatal(err)
@@ -123,10 +120,7 @@ func TestFontSizePersistsAcrossReload(t *testing.T) {
 	if !strings.Contains(string(raw), `"font_size": 160`) && !strings.Contains(string(raw), `"font_size":160`) {
 		t.Fatalf("settings.json does not carry font_size 160:\n%s", raw)
 	}
-	svc2, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc2 := newTestService(t, dir)
 	if got := svc2.Get().FontSize; got != 160 {
 		t.Fatalf("reloaded font size = %d, want 160", got)
 	}
@@ -176,10 +170,7 @@ func TestFontSizeLadderMatchesTheFrontend(t *testing.T) {
 // the same coercion as a load.
 func TestFontSizeHotReload(t *testing.T) {
 	dir := t.TempDir()
-	svc, err := NewService(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc := newTestService(t, dir)
 	path := filepath.Join(dir, "settings.json")
 	waitFor := func(want int) bool {
 		deadline := time.Now().Add(5 * time.Second)

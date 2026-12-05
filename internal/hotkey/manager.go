@@ -21,6 +21,7 @@ import (
 	"cnb.cool/dtapp/kai/internal/events"
 	"cnb.cool/dtapp/kai/internal/execkey"
 	"cnb.cool/dtapp/kai/internal/i18n"
+	"cnb.cool/dtapp/kai/internal/model"
 	"cnb.cool/dtapp/kai/internal/settings"
 )
 
@@ -209,12 +210,12 @@ func (h *Manager) TriggerInput() {
 // focused, and non-empty text is delivered to the input box through EventInputFill, the event whose
 // arrival path (source-language switch and translate, issue #200) every filled text goes through.
 // The auto-clipboard branch of TriggerInput and the double Cmd+C trigger (issue #199) both end
-// here. emitter may be nil.
-func showAndFill(w windowShower, emitter eventEmitter, text string) {
+// here, each naming itself as the fill's source (issue #128). emitter may be nil.
+func showAndFill(w windowShower, emitter eventEmitter, text string, source model.Trigger) {
 	w.Show()
 	w.Focus()
 	if text != "" && emitter != nil {
-		emitter.Emit(events.EventInputFill, text)
+		emitter.Emit(events.EventInputFill, events.InputFillPayload{Text: text, Source: source})
 	}
 }
 
@@ -224,7 +225,7 @@ func showAndFill(w windowShower, emitter eventEmitter, text string) {
 // issues.
 func (h *Manager) deliverAutoClipboard(w windowShower, emitter eventEmitter, text string) {
 	h.log.Info(i18n.T("log.hotkey_read_clipboard"), slog.String(i18n.T("log.field_source"), i18n.T("log.source_auto_clipboard")), slog.Int(i18n.T("log.field_length"), len(text)))
-	showAndFill(w, emitter, text)
+	showAndFill(w, emitter, text, model.TriggerAutoClipboard)
 }
 
 // windowShower is the slice of application.Window that triggerCopyKey drives (fakeable).
@@ -292,8 +293,8 @@ type eventEmitter interface {
 }
 
 // copyKeyOutcome decides which event TriggerInput's copy-key branch should emit for the result
-// of ExecKeyController.CopySelection, given sel: EventInputFill with sel as payload when
-// something was actually captured, or EventCopyKeyFailed (no payload) when the simulated copy
+// of ExecKeyController.CopySelection, given sel: EventInputFill with sel as payload (named as the
+// copy key's, issue #128) when something was actually captured, or EventCopyKeyFailed (no payload) when the simulated copy
 // captured nothing.
 //
 // Issue #175 item 5: before this existed, a failed capture (sel == "") emitted nothing at all.
@@ -307,7 +308,7 @@ type eventEmitter interface {
 // (not the Emit call) is what gets tested.
 func copyKeyOutcome(sel string) (event string, args []any) {
 	if sel != "" {
-		return events.EventInputFill, []any{sel}
+		return events.EventInputFill, []any{events.InputFillPayload{Text: sel, Source: model.TriggerCopyKey}}
 	}
 	return events.EventCopyKeyFailed, nil
 }
@@ -451,7 +452,7 @@ func (h *Manager) DeliverDoubleCopy(text string) {
 
 func (h *Manager) deliverDoubleCopy(w windowShower, emitter eventEmitter, text string) {
 	h.log.Info(i18n.T("log.hotkey_read_clipboard"), slog.String(i18n.T("log.field_source"), "double Cmd+C"), slog.Int(i18n.T("log.field_length"), len(text)))
-	showAndFill(w, emitter, text)
+	showAndFill(w, emitter, text, model.TriggerDoubleCopy)
 }
 
 // notifyDoubleCopyPermissionMissing tells the translate window that Input Monitoring is missing.

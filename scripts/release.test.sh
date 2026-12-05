@@ -1795,6 +1795,94 @@ fhas "AC7: docs/releasing.md points at scripts/release.sh as the operator"      
 fhas "AC7: docs/release-checklist.md points at scripts/release.sh"              "$here/../docs/release-checklist.md" 'scripts/release\.sh'
 fhas "AC7: CHANGELOG [Unreleased] carries the #78 skip line"                    "$here/../CHANGELOG.md" 'changelog-skip: release tooling, no user-facing change: #78'
 
+# ================================================================ #31/#210: release-kai.yml is a verification build only
+# Run D of epic #198 (docs/handoffs/0210-run-d-release-path-36-31/brief.md, "What this run builds";
+# handoff-A.md round 2 warns #1-#7). Owner decision 2026-12-04: the GitHub workflow only VERIFIES.
+# It runs on the xcode-27 image with Xcode pinned, never creates a GitHub Release (draft or not),
+# gets no write scope and no secret, and uploads an artifact named so nobody takes it for a
+# release. The release Mac (release.sh -> release-local.sh) stays the only signer and the only
+# producer of the draft. Static checks over the repo files, like the AC7 block above.
+RKW="$here/../.github/workflows/release-kai.yml"
+RKL="$here/release-local.sh"
+RKD="$here/../docs/releasing.md"
+RKS="$here/../docs/dev-signing.md"
+# The permissions the release job runs with: its own `permissions:` block when it has one (a job
+# block REPLACES the workflow's, every scope it leaves out becomes none), else the workflow's.
+rk_perms() {
+  local job top
+  job="$(awk '/^jobs:/{j=1;next} j&&/^    permissions:/{p=1;next} p&&/^      [a-z-]+:/{print;next} p{exit}' "$RKW")"
+  top="$(awk '/^permissions:/{p=1;next} p&&/^  [a-z-]+:/{print;next} p{exit}' "$RKW")"
+  if [[ -n "$job" ]]; then printf '%s\n' "$job"; else printf '%s\n' "$top"; fi
+}
+rk_val() { # name value want-regex [unwanted-regex]: the value is non-empty, matches, and (if given) does not match
+  local g; g="$(printf '%s' "$2" | tr '\n' ' ' | cut -c1-160)"
+  if [[ -n "$2" ]] && printf '%s' "$2" | grep -qE -- "$3" && { [[ -z "${4:-}" ]] || ! printf '%s' "$2" | grep -qE -- "$4"; }; then
+    echo "ok   $1"; else echo "FAIL $1 (got '$g', wanted /$3/${4:+ and not /$4/})"; fail=1; fi; }
+
+# The runner and the toolchain (brief item 1; A warn #3: on the image Xcode.app is a symlink to
+# the default Xcode, so the pin names a versioned Xcode_27.x.app, not Xcode.app).
+fhas   "#210/runner: the job runs on the GitHub-hosted xcode-27 image"           "$RKW" '^[[:space:]]+runs-on:[[:space:]]*xcode-27[[:space:]]*$'
+fhas   "#210/xcode: DEVELOPER_DIR pins a versioned Xcode 27 on the runner"       "$RKW" 'DEVELOPER_DIR[[:space:]]*[:=][[:space:]]*"?/Applications/Xcode_27\.[0-9]+(\.[0-9]+)?\.app/Contents/Developer'
+
+# Never a release, never a write scope, never a secret (brief item 1 + owner decision; A warn #2).
+fhas   "#210/role: the workflow is named Release verification"                   "$RKW" '^name:[[:space:]]*["'"'"']?Release verification["'"'"']?[[:space:]]*$'
+fhasnt "#210/role: the workflow never creates a GitHub Release"                  "$RKW" 'gh release create'
+fhasnt "#210/role: the workflow asks for no contents: write"                     "$RKW" 'contents:[[:space:]]*write'
+rkp="$(rk_perms)"
+if printf '%s' "$rkp" | grep -qE 'contents:[[:space:]]*read' && printf '%s' "$rkp" | grep -qE 'checks:[[:space:]]*read'; then
+  echo "ok   #210/perms: the release job runs with contents: read and checks: read (checkout, git fetch, the CI gate)"
+else echo "FAIL #210/perms: the release job's permissions are not contents: read + checks: read (got '$(printf '%s' "$rkp" | tr -s ' \n' ' ')')"; fail=1; fi
+fhasnt "#210/role: no dry_run input and no DRY_RUN plumbing remain"              "$RKW" 'dry_run|DRY_RUN'
+fhasnt "#210/role: the summary does not report a draft release it never makes"   "$RKW" 'draft release was created'
+# Invariant guard (already holds before this run, and must keep holding): no signing secret goes
+# to GitHub (owner decision; the Kai Release key stays on the release Mac).
+fhasnt "#210/secrets (guard): no repository secret reaches the verification build" "$RKW" 'secrets\.'
+
+# Every run creates no release, so the gates always skip check 4 (A warn #1: the rule a no-release
+# run follows, release-local.sh --dry-run; a manual run on a published tag must not fail it).
+fhas   "#210/gates: release-gates.sh always runs with --no-release-check"        "$RKW" 'release-gates\.sh[[:space:]]+"?\$\{?TAG\}?"?[[:space:]]+--no-release-check'
+
+# The artifact cannot be mistaken for a release (brief item 1; A warn #4: the build is ad-hoc
+# signed, not unsigned).
+rka="$(grep -A6 -E 'uses:[[:space:]]*actions/upload-artifact' "$RKW" 2>/dev/null | grep -m1 -E '^[[:space:]]+name:' | sed -E 's/^[[:space:]]+name:[[:space:]]*//')"
+rk_val "#210/artifact: the artifact's name says verification, and not unsigned (it is ad-hoc)" "$rka" 'verification' 'unsigned'
+
+# The header comment states the new role (brief item 1).
+rkh="$(awk '/^#/{sub(/^#[[:space:]]?/,""); printf "%s ", $0; next} {exit}' "$RKW" 2>/dev/null)"
+rk_val "#210/header: the header comment calls it a verification build"           "$rkh" '[Vv]erification build'
+rk_val "#210/header: the header comment says the build is never distributed"     "$rkh" '[Nn]ever[^.]*(distribut|publish)'
+
+# One check name, three copies (brief item 1; A warn #7): the job's name:, the step's EXCLUDE_CHECK
+# and release-local.sh's EXCLUDE_CHECK, renamed together to "Build, verify, package".
+rkj="$(awk '/^jobs:/{j=1;next} j&&/^    name:/{sub(/^    name:[[:space:]]*/,""); print; exit}' "$RKW" 2>/dev/null)"
+rke="$(grep -m1 -E '^[[:space:]]+EXCLUDE_CHECK:' "$RKW" 2>/dev/null | sed -E 's/^[[:space:]]+EXCLUDE_CHECK:[[:space:]]*//')"
+rkl="$(grep -m1 -E '^[[:space:]]*(export[[:space:]]+)?EXCLUDE_CHECK=' "$RKL" 2>/dev/null | sed -E 's/^[[:space:]]*(export[[:space:]]+)?EXCLUDE_CHECK=//')"
+rkj="${rkj//\"/}"; rkj="${rkj//\'/}"; rke="${rke//\"/}"; rke="${rke//\'/}"; rkl="${rkl//\"/}"; rkl="${rkl//\'/}"
+# Each copy must be exactly the new name, so the three are equal and none is the old one.
+rk_val "#210/checkname: the job's name: is Build, verify, package"                    "$rkj" '^Build, verify, package$'
+rk_val "#210/checkname: the workflow's EXCLUDE_CHECK is the job name"                  "$rke" '^Build, verify, package$'
+rk_val "#210/checkname: release-local.sh's EXCLUDE_CHECK is the job name"              "$rkl" '^Build, verify, package$'
+
+# The "cannot build today" notes are retired in all three places (brief items 1, 2, 4), and
+# release-local.sh no longer says releases are ad-hoc signed (A warn #6; false since #36).
+for f in "$RKW" "$RKL" "$RKD"; do
+  fhasnt "#210/stale: $(basename "$f") drops the old SDK-gap note" "$f" 'cannot build the app today|runners do not have yet|failed to compile .?apple_correct\.swift'
+done
+fhasnt "#210/stale: release-local.sh no longer says releases are ad-hoc signed"  "$RKL" 'releases are ad-hoc signed'
+
+# docs/releasing.md: the hosted job has its own "Automated verification build" section, and no
+# heading or cross-reference still calls it the automated (draft) release (brief item 4; A warn #5).
+fhas   "#210/docs: releasing.md has an Automated verification build section"     "$RKD" '^##[[:space:]]+Automated verification build[[:space:]]*$'
+fhasnt "#210/docs: releasing.md no longer refers to Automated release (draft)"   "$RKD" 'Automated release \(draft\)'
+fhasnt "#210/docs: release-kai.yml no longer points at an Automated release section" "$RKW" '"Automated release"|\("Automated release'
+
+# docs/dev-signing.md: the stable-certificate paragraph drops the flat "does not help on other
+# people's Macs" claim and links releasing.md, where #36 tracks it (brief item 5; AGENTS.md: one
+# place per decision).
+fhasnt "#210/docs: dev-signing.md drops the flat other-Macs claim"                "$RKS" "does not help on other people"
+rks="$(awk 'BEGIN{RS=""} /Signing with a stable certificate/{print; exit}' "$RKS" 2>/dev/null)"
+rk_val "#210/docs: the stable-certificate paragraph links releasing.md"          "$rks" '\]\(releasing\.md(#[^)]*)?\)'
+
 # ================================================================ R5(5): published-tag safety
 # Negative assertion over EVERY git invocation this harness has recorded: no tag deletion, no
 # force push, no non-fast-forward tag write anywhere (the leftover handler deletes heads only).

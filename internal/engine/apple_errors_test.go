@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"cnb.cool/dtapp/kai/internal/i18n"
+	"cnb.cool/dtapp/kai/internal/model"
 )
 
 // Issue #96 AC6 (E8): the bridge-code mapping is an untagged pure function so it is testable on
@@ -41,5 +42,49 @@ func TestAppleBridgeError(t *testing.T) {
 				t.Errorf("format artifact in %q", err.Error())
 			}
 		})
+	}
+}
+
+// Issue #201 (Run C, #212): the Swift bridge reports the Translation framework's pair failures
+// (TranslationError .unsupportedLanguagePairing / .unsupportedSourceLanguage /
+// .unsupportedTargetLanguage, and .notInstalled for a missing language pack) as the fixed bridge
+// code "unsupported_pair" instead of apple_translate + localizedDescription, so the language-pair
+// message no longer depends on the macOS language. The literal is pinned here and on the Swift side
+// (pkg/swiftbridge/apple_translate_error_source_test.go), which together hold the three-place
+// contract of bridge_errors.go.
+//
+// The detail below is a French localizedDescription, as a French macOS writes it: there is no
+// English "Unable to Translate" for the text fallback to find, so only the code can make this a
+// pair failure. The detected source language still rides along (#80), so the translate service can
+// still recognize a text that already is in the target language.
+func TestAppleBridgeUnsupportedPairIsLanguageIndependent(t *testing.T) {
+	const frenchDetail = "Impossible de traduire. La paire de langues n\u2019est pas prise en charge."
+	err := appleBridgeError("unsupported_pair", frenchDetail, "fr")
+	if err == nil || !errors.Is(err, ErrUnsupportedPair) {
+		t.Fatalf("errors.Is(ErrUnsupportedPair) = false for code unsupported_pair with a non-English detail: %v", err)
+	}
+	if !strings.Contains(err.Error(), frenchDetail) {
+		t.Errorf("text = %q, want the bridge detail kept as technical context", err.Error())
+	}
+	if from, ok := DetectedSourceOf(err); !ok || from != model.Language("fr") {
+		t.Errorf("DetectedSourceOf = (%q, %v), want (fr, true): the #80 detection must survive the new code", from, ok)
+	}
+}
+
+// Issue #201, three-place contract (bridge_errors.go): the new code has its own err.apple_<code>
+// copy in both locales, and appleBridgeError renders it.
+func TestAppleUnsupportedPairHasCopyInBothLocales(t *testing.T) {
+	const key = "err.apple_unsupported_pair"
+	t.Cleanup(func() { i18n.SetLocale("zh-CN") })
+	for _, loc := range []string{"en-US", "zh-CN"} {
+		i18n.SetLocale(loc)
+		copyText := i18n.T(key)
+		if copyText == "" || copyText == key {
+			t.Errorf("%s: %s has no copy (i18n.T returned %q)", loc, key, copyText)
+			continue
+		}
+		if err := appleBridgeError("unsupported_pair", "d", ""); !strings.Contains(err.Error(), copyText) {
+			t.Errorf("%s: text = %q, want the %s copy %q", loc, err.Error(), key, copyText)
+		}
 	}
 }

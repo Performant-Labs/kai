@@ -174,8 +174,8 @@ func (t *tencentTranslator) Translate(ctx context.Context, req model.TranslateRe
 	if err := json.Unmarshal(respBody, &tr); err != nil {
 		return nil, fmt.Errorf("%s: %w", i18n.T("err.tencent_decode"), err)
 	}
-	if tr.Response.Error != nil {
-		return nil, fmt.Errorf(i18n.T("err.tencent_api_error"), tr.Response.Error.Code, tr.Response.Error.Message)
+	if e := tr.Response.Error; e != nil {
+		return nil, tencentAPIError(e.Code, e.Message)
 	}
 	from := model.Language(tr.Response.Source)
 	if from == "" {
@@ -188,4 +188,43 @@ func (t *tencentTranslator) Translate(ctx context.Context, req model.TranslateRe
 		Text:   req.Text,
 		Result: tr.Response.TargetText,
 	}, nil
+}
+
+// tencentErrorKinds maps Tencent Cloud's Response.Error.Code to the #96 categories (issue #150),
+// from the common error codes https://cloud.tencent.com/document/api/551/30637 and the
+// TextTranslate error codes https://cloud.tencent.com/document/api/551/15619 (to be verified
+// against the current table). Codes not listed, and the prefix families below, cover the rest.
+var tencentErrorKinds = map[string]string{
+	"AuthFailure.SecretIdNotFound":     model.ErrorKindAuth,  // the SecretId does not exist
+	"AuthFailure.InvalidSecretId":      model.ErrorKindAuth,  // the SecretId is malformed
+	"AuthFailure.SignatureFailure":     model.ErrorKindAuth,  // a wrong SecretKey signs wrongly
+	"FailedOperation.NoFreeAmount":     model.ErrorKindQuota, // this month's free amount is used up
+	"FailedOperation.ServiceIsolate":   model.ErrorKindQuota, // the account is suspended for arrears
+	"ResourceInsufficient":             model.ErrorKindQuota, // named by the story for an exhausted quota (to be verified)
+	"UnsupportedOperation.TextTooLong": model.ErrorKindTooLong,
+	"RequestLimitExceeded":             model.ErrorKindRateLimit,
+	"InternalError":                    model.ErrorKindUnavailable,
+}
+
+// tencentErrorKind is the category of a Tencent error code: an exact entry first, then the
+// RequestLimitExceeded.* and InternalError.* sub-codes as their family. Anything else is "" (the
+// generic engine failure: Status 0 has no status to map).
+func tencentErrorKind(code string) string {
+	if k, ok := tencentErrorKinds[code]; ok {
+		return k
+	}
+	for _, family := range []string{"RequestLimitExceeded", "InternalError"} {
+		if strings.HasPrefix(code, family+".") {
+			return tencentErrorKinds[family]
+		}
+	}
+	return ""
+}
+
+// tencentAPIError is the error for a failure Tencent reports inside a 200 body: the engine's
+// existing "API error <code>: <message>" text over an *HTTPError with Status 0, the provider's
+// code and message, and the code's category as Kind.
+func tencentAPIError(code, message string) error {
+	he := &HTTPError{Code: code, Message: message, Kind: tencentErrorKind(code)}
+	return withText(fmt.Sprintf(i18n.T("err.tencent_api_error"), code, message), he)
 }

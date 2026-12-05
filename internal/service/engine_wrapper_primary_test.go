@@ -57,6 +57,7 @@ func setupPrimaryEnv(t *testing.T, rows []*engine.EngineConfig) (*configstore.St
 	if err != nil {
 		t.Fatalf("settings.NewService: %v", err)
 	}
+	closeSettingsOnCleanup(t, svc)
 
 	reg := engine.NewRegistry()
 	for _, e := range rows {
