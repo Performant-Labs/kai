@@ -29,3 +29,9 @@
 - **Assumed:** F's measured probe lines (real Apple calls) are accurate. I did not re-run the tagged probe, because it is load-gated and the Mac is busy; I verified compile, vet with the tag, and read the code against the lines. The docs tables match the raw lines.
 - **Hedged:** the tagged probe's guards are verified by source contract and F's run, not by a suite test; S and the diff gate should read `useFastMode`, `fastReady` and `fellBack`. The CJK pair is unmeasured, so the PR says `Refs #10`.
 - **Evidence:** `bash scripts/test-unit.sh` under the build env and process guard (exit 0); `go test ./internal/engine/enginelimits/ -v`; `CGO_ENABLED=1 go vet -tags enginelimits`; `gofmt -l`; `git diff --check`; three plan.go mutations; every `evidence.md` excerpt checked against source. Handoff: `docs/handoffs/0216-run-f-apple-engine/handoff-T-green.md`.
+
+## A, anti-duplication gate (Phase 7): 2026-12-04
+- **Decided:** PASS. F extended `probeConfig` / `probeConfigFromEnv`, `qualityPoint` / `buildQualityPlan`, `qualityPairs`, `scripts`, `TestProbeQuality` and `qualitySession`; no second test function, session type, plan builder or probe file. The diff touches nothing in the brief's Out list.
+- **Assumed:** F's run of the tagged probe is accurate; I read the code and did not re-run it.
+- **Hedged:** `fastPrecheck` / `fastVerdict` sit beside `p.ready`'s precheck as a second pass (warn, justified by handoff-A warn 2). Not a block.
+- **Evidence:** `git diff fbdad51 HEAD` for `plan.go`, `quality_probe_test.go`, `probe_test.go`, `guard_test.go`, `CHANGELOG.md`, `docs/engine-limits.md`; handoff-A.md and handoff-F.md. Handoff: `docs/handoffs/0216-run-f-apple-engine/handoff-A-dup.md`.
