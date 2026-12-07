@@ -123,6 +123,7 @@ export interface CorrectionAvailability {
  * CorrectionRequest asks translate.Service.CorrectSource to correct the grammar and word choice of
  * text that has just arrived (issue #208): the text, the source language the window shows, and
  * optionally a detection the caller already holds (the one a #161 result carried).
+ * 
  * RequestID names the correction as a request (issue #245): the id CancelTranslate(requestID, "")
  * stops it by. The window sends a new one with every call; empty: the backend names it.
  */
