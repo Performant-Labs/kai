@@ -27,3 +27,8 @@
 - **Assumed:** The per-engine Cancel keeps no toast (A4 covers the whole run), so I pinned nothing for it.
 - **Hedged:** Real picker Esc, Vision `VNRequest.cancel()` and the Foundation Models unwind remain hand checks for the 0.7.1 smoke matrix.
 - **Evidence:** `bash scripts/test-unit.sh` exit 0 (632 Go ok, frontend 1000/1000). Removing `showToast` from `cancelAll()` made both new tests fail with `no "Cancelled" toast`; production restored byte for byte.
+
+## Phase 7 rework round 2 (Anti-duplication gate) - A - 2026-12-07
+- **Decided:** PASS. The delta `6c1c258..30f3255` is one production line group in `ScreenshotWindow.svelte`: `cancelAll()` now shows the existing `translate.cancelled` toast through the existing `showToast`. No new control, key, binding or registry; Esc and the button share `cancelAll()`. Round-1 architecture is unchanged.
+- **Assumed:** The per-engine `cancelEngine` correctly stays toast-free (brief and A4 cover the whole run only).
+- **Hedged:** Round-1 warns stand (hand-edited generated bindings; large `apple_ocr.swift` move); neither is blocking.
