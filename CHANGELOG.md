@@ -8,6 +8,7 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 ## [Unreleased]
 
 <!-- changelog-skip: #242 #221 #247 (Wails server mode compiles for headless UI walkthroughs, test hygiene and removed orphaned CI files: no change to the app) -->
+<!-- changelog-skip: #139 #248 (Internal: the frontend component tests run the rendered components instead of matching source text; no change to the app) -->
 
 ### Added
 - Screenshot window and grammar correction now have a Stop. While the screenshot window recognizes text, a Cancel shows under "Recognizing text…"; Cancel or Esc stops the recognition itself (Vision or Tesseract), shows "Cancelled" and puts back the result the window showed before, or keeps the captured image with a "Cancelled" pane on a first capture. Esc while the window translates is Cancel all. While "Correct grammar and wording" runs, the translate window shows "Correcting grammar and wording…" with Cancel; Cancel or Esc stops Apple's on-device model, leaves the text as you typed it and translates nothing. Pressing Esc in the region picker is treated as a cancel, not an error. None of these writes a History row, and the log says `cancelled` (#232).

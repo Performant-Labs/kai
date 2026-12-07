@@ -14,3 +14,9 @@
   - Mutation table: handoff-T-red.md "RED confirmation".
   - `bash scripts/test-unit.sh`: exit 0 in 303.97 s (Go ok, frontend 94/1003, release-script tests with no `not ok`).
   - Handoff: docs/handoffs/0248-run-n-render-tests/handoff-T-red.md.
+
+## Phase 5 (Implementation) - F - 2026-12-07T15:40:00-07:00
+- **Decided:** Done. F's share in this test-only run is criterion 7's `CHANGELOG.md` line, written per A finding 7 as a second `<!-- changelog-skip: ... -->` comment at the top of `[Unreleased]`, directly under the existing #242/#221/#247 skip line, worded as the brief asks: `#139 #248 (Internal: the frontend component tests run the rendered components instead of matching source text; no change to the app)`. No production code, no test edited.
+- **Assumed:** A separate skip line (not an edit of the existing #242/#221/#247 one) is acceptable: `[0.7.0]` already carries three skip lines, and `scripts/changelog-check.sh` reads every `#N` in `[Unreleased]` outside Known Issues, so both forms count #139 and #248 as covered. A separate line also keeps a merge with another wave-2 run's skip-line edit conflict-free in the common case.
+- **Hedged:** The skip form is not the "Internal line" the brief literally names; A finding 7 made that call (a visible line ships in the release notes, and the changelog has no Internal heading). If O wants a visible line, criterion 7 needs amending; S judges compliance.
+- **Evidence:** `bash scripts/test-unit.sh` under the build env and process guard: exit 0, real 4m38.8s; Go packages all `ok`; vitest 94 files / 1003 tests passed (Duration 13.78 s); release-script tests ended `PASS`/`PASSED`. Read: brief.md, handoff-A.md (finding 7), handoff-T-red.md, `docs/releasing.md` 357-375, `scripts/changelog-check.sh` 79-109. Handoff: docs/handoffs/0248-run-n-render-tests/handoff-F.md.
