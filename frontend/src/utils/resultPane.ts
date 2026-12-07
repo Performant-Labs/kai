@@ -12,9 +12,10 @@
 //   cancelled = the user stopped that engine in this request (it is in the cancel record). It is not
 //             a failure and wins over everything else, a restored previous result included;
 //   done    = results[engine].result is a non-empty string (done as soon as a result arrives, regardless of loading);
-//   pending = loading and that engine has no (non-empty) result yet;
-//   failed  = a request was made, !loading and that engine has no (non-empty) result: it reported a
-//             failure payload (error set) or never reported at all;
+//   pending = loading and that engine has not reported yet (no entry in results);
+//   failed  = a request was made and that engine has no (non-empty) result: it reported a failure
+//             payload (error set, or an empty result), which counts at once even while other engines
+//             still run (issue #241), or the request settled without it ever reporting;
 //   idle    = nothing was requested (a fresh or cleared window): there is nothing to report, so it
 //             must not read as failed.
 // paneState below applies the same rules to the whole result pane.
@@ -249,9 +250,13 @@ export type DotState = 'pending' | 'done' | 'failed' | 'idle' | 'cancelled';
 
 /**
  * A single engine's dot state: cancelled (the user stopped it in this request, issue #211) > done
- * (non-empty result) > pending (loading and no result) > failed (a request was made, !loading and
- * no result: it failed or never reported) > idle (nothing was requested, so there is nothing to
- * have failed).
+ * (non-empty result) > pending (loading and this engine has not reported) > failed (a request was
+ * made and no result: it reported a failure payload, or the request settled without it) > idle
+ * (nothing was requested, so there is nothing to have failed).
+ *
+ * "Reported" is entry presence, the same test paneState's loading exit and allReported use, so the
+ * dot and the pane agree: an engine that has already failed reads failed at once, not Translating…
+ * until the other engines finish (issue #241).
  *
  * @param requested whether a translation was requested and not cleared since (issue #81); passed
  *   explicitly by every caller, so an idle window can never be drawn as failed by omission.
@@ -266,7 +271,7 @@ export function statusDot(
 ): DotState {
   if (isCancelled(cancelled, engine)) return 'cancelled';
   if (results[engine]?.result) return 'done';
-  if (loading) return 'pending';
+  if (loading && !results[engine]) return 'pending';
   return requested ? 'failed' : 'idle';
 }
 

@@ -24,3 +24,11 @@
 - **Assumed:** `HTMLElement.click()` in jsdom dispatches `detail: 0`, so the existing `.click()` tests guard keyboard and programmatic activation (not checked separately).
 - **Hedged:** svelte-check crashes in this environment (TypeScript 7 needs `--tsgo`), so the test files were not type-checked beyond vitest's compile. G3 warns F that A's literal fix placement would turn the #81 idle dot into failed.
 - **Evidence:** handoff-T-red.md "RED confirmation"; `frontend/src/utils/resultPane.ts:260-271,337-350`; `frontend/src/components/HistoryList.svelte:145-162,205-219,463-526`.
+
+## Phase 5 (Implement) - F - 2026-12-06T17:29:07-0700
+- **Decided:** #241: `statusDot` returns `pending` only when `loading && !results[engine]`, which is `paneState`'s own entry-presence test. The rule is not placed before the `requested` check, so the #81 idle rule (guard G3) holds. Only `resultPane.ts` changes. The sweep found no other site that needs an edit (listed in handoff-F.md).
+- **Decided:** #240: a component-level plain `let pressBeganOnButton` is set on every first press and cleared on every row dblclick. One `rowButton(action)` helper (stopPropagation, then ignore `detail >= 2`, then act) replaces the four inline button closures.
+- **Decided:** `[Unreleased]` gets `### Bug Fixes` lines for #240 and #241, plus the 0.7.0 activity-log correction. A had left the #241 line to O; it is included because users see the change.
+- **Assumed:** A browser dispatches the second click of a double-click with `detail >= 2` even when the layout shifted between presses. Taken from the walkthrough's description, not re-observed here; U checks it live.
+- **Hedged:** One edge case is left open. A double-click's first press lands outside every row and its second press lands in a row. A stale flag could then skip one Use, but it never causes a wrong delete. svelte-check cannot run in this toolchain.
+- **Evidence:** `bash scripts/test-unit.sh` exit 0, 988/988 frontend tests (RED was 8 failed); `docs/handoffs/0244-run-j-ui-fixes/evidence.md`.
