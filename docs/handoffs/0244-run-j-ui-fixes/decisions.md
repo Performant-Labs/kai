@@ -39,3 +39,6 @@
 - **Assumed:** The browser sends the second click with `detail >= 2` after a layout shift (F's assumption too); the headless jsdom tests send it by construction. U confirms it live.
 - **Hedged:** `svelte-check` still cannot run (TypeScript 7 needs `--tsgo`), so type safety rests on vitest's compile and reading the diff.
 - **Evidence:** handoff-T-green.md; the five evidence.md excerpts re-read against source lines.
+
+## a-dup (Phase 7, anti-duplication gate), 2026-12-06
+- Verdict PASS. #240 extends `onRowMousedown`/`onRowDblclick` in `HistoryList.svelte` with a plain `let` flag and one in-component `rowButton` helper; #241 changes `statusDot` in place using entry presence (same test as `paneState`/`allReported`). No new files, no parallel path, no edits to `TranslateWindow.svelte` or `ScreenshotWindow.svelte`.
