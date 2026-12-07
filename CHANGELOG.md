@@ -24,6 +24,12 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 - Correction to the 0.7.0 notes: the log records each translation request you ask for at the default Info level. An automatic translation (translate as you type) logs its request, results and History lines only at Debug level; at Info the log shows only whether it was saved to History or dropped (#244).
 - Translating again in a context now uses OpenAI, Anthropic and Gemini when their API key is saved. Once a key was saved, the retranslation skipped these engines, both as the selected engine and as the cloud fallback, and asked you to add a cloud engine that was already set up (#220).
 
+### Known Issues
+- The HTTP log (on by default) writes each engine request's headers to `~/.kai/data/httplog.db` without redacting them, so the OpenAI, Anthropic and Gemini API keys you save are stored there in plain text for 30 days, although Settings keeps them encrypted. Until it is fixed, turn the HTTP log off if you use those engines, and delete `httplog.db` if a key in it matters ([#255](https://github.com/Performant-Labs/kai/issues/255)).
+- Alt-A in WhatsApp can translate what was already on the clipboard instead of the highlighted text. Not yet re-checked on 0.7.1 ([#176](https://github.com/Performant-Labs/kai/issues/176)).
+- The Settings window has been reported to disappear when you switch to another app. Part of the original report no longer matches the app, and it has not been reproduced on 0.7.1 ([#155](https://github.com/Performant-Labs/kai/issues/155)).
+- Permissions are granted to the app's signing identity. Releases since 0.5.0 are signed with the "Kai Release" certificate, so updating should keep the grants, but that is not yet verified on other Macs ([#36](https://github.com/Performant-Labs/kai/issues/36)). If Alt+A stops copying after an update, remove Kai from Accessibility and add it again.
+
 ## [0.7.0] - 2026-12-05
 
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->
