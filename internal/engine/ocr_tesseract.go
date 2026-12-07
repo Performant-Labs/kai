@@ -283,7 +283,7 @@ func CaptureScreenshot() ([]byte, error) {
 func captureRunError(ctx context.Context, err error) error {
 	var exitErr *exec.ExitError
 	if ctx.Err() == nil && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-		return fmt.Errorf("%w (%v)", ErrCaptureCancelled, err)
+		return fmt.Errorf("%w (%w)", ErrCaptureCancelled, err)
 	}
 	return fmt.Errorf("%s: %w", i18n.T("err.ocr_region_capture_failed"), err)
 }
