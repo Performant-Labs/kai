@@ -449,7 +449,7 @@ describe('HistoryList, double-click to use (issue #131)', () => {
       .find((r) => r.getAttribute('aria-selected') === 'true')
       ?.getAttribute('data-id') ?? null;
 
-  it('a double-click on the row emits the Use event with that row\'s payload exactly once', async () => {
+  it("a double-click on the row emits the Use event with that row's payload exactly once", async () => {
     resetStore([
       row({ id: 1, text: 'Primera fila', result: 'First row' }),
       row({
@@ -543,5 +543,99 @@ describe('HistoryList, double-click to use (issue #131)', () => {
     }
     expect(sel.rangeCount === 0 || sel.isCollapsed).toBe(true);
     expect(useCalls()).toHaveLength(1);
+  });
+
+  // Issue #240: a human double-click is two presses at the same spot, but the first press can
+  // change the layout before the second one lands (Delete removes the row, Show more pushes its
+  // own button down). So the second press, with detail 2, and the dblclick go to whatever element
+  // is now under the pointer, not to the button the double-click began on. `doubleClick` above
+  // sends both presses to one element and cannot show this; `shiftedDoubleClick` re-queries the
+  // element under the pointer after the first press's effects have rendered.
+  const press = (el: Element, detail: number) => {
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail }));
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, detail }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+  };
+  const shiftedDoubleClick = async (first: Element, underPointer: () => Element) => {
+    press(first, 1);
+    await flush(); // the first press's layout change renders (a delete, an unfold)
+    const second = underPointer();
+    press(second, 2);
+    second.dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }),
+    );
+    await flush();
+  };
+  const rowIds = () => rows().map((r) => Number(r.getAttribute('data-id')));
+  const inRow = (i: number, testid: string) =>
+    rows()[i].querySelector(`[data-testid="${testid}"]`) as HTMLElement;
+
+  it("a double-click on Delete deletes exactly one row: the second press on the next row's Delete does nothing", async () => {
+    // The walkthrough's list, newest first: long, E, D, C, B, A.
+    const long = 'L'.repeat(400);
+    resetStore([
+      row({ id: 6, text: long, created_at: NOW - 1 * 60_000 }),
+      row({ id: 5, text: 'E', created_at: NOW - 2 * 60_000 }),
+      row({ id: 4, text: 'D', created_at: NOW - 3 * 60_000 }),
+      row({ id: 3, text: 'C', created_at: NOW - 4 * 60_000 }),
+      row({ id: 2, text: 'B', created_at: NOW - 5 * 60_000 }),
+      row({ id: 1, text: 'A', created_at: NOW - 6 * 60_000 }),
+    ]);
+    await mountScreen();
+    expect(rowIds()).toEqual([6, 5, 4, 3, 2, 1]);
+    // The first press deletes C; the list shifts up, so the second press lands on B's Delete.
+    await shiftedDoubleClick(inRow(3, 'history-delete'), () => inRow(3, 'history-delete'));
+    expect(h.del.mock.calls).toEqual([[3]]);
+    expect(rowIds()).toEqual([6, 5, 4, 2, 1]);
+    // The ignored second press still stays inside its button: it does not select row B.
+    expect(selectedId()).toBeNull();
+    expect(useCalls()).toHaveLength(0);
+  });
+
+  it('a double-click on Show more unfolds the row once and does not use it, though the second press lands on the text', async () => {
+    const long = 'm'.repeat(400);
+    resetStore([row({ id: 1, text: long, result: 'Hola amigo' }), row({ id: 2 })]);
+    await mountScreen();
+    await shiftedDoubleClick(inRow(0, 'history-show-more'), () => inRow(0, 'history-row-text'));
+    expect(useCalls()).toHaveLength(0);
+    // Unfolded by the first press, and the second press did not fold it back.
+    expect(inRow(0, 'history-row-text').textContent).toBe(long);
+    expect(inRow(0, 'history-show-more').textContent).toContain('Show less');
+  });
+
+  // The rule for every row button: a double-click that began on it never uses a row, wherever the
+  // second press lands. Here it lands on the row text of whichever row is now at the pointer (for
+  // Delete, the row that moved up into the deleted one's place).
+  it.each([
+    ['Use', 'history-use', 1],
+    ['Copy', 'history-copy', 0],
+    ['Delete', 'history-delete', 0],
+    ['Show more', 'history-show-more', 0],
+  ] as const)(
+    'a double-click that begins on %s never uses the row the second press lands on',
+    async (_name, testid, ownUses) => {
+      const long = 'n'.repeat(400);
+      resetStore([
+        row({ id: 2, text: long, result: 'Resultado', created_at: NOW - 60_000 }),
+        row({ id: 1, text: 'Fila de abajo', result: 'Lower row', created_at: NOW - 120_000 }),
+      ]);
+      await mountScreen();
+      await shiftedDoubleClick(inRow(0, testid), () => inRow(0, 'history-row-text'));
+      // Use's own single click emits one Use of its row; nothing else may emit one.
+      expect(useCalls()).toHaveLength(ownUses);
+      if (ownUses === 1) expect(useCalls()[0][1]).toMatchObject({ text: long });
+    },
+  );
+
+  it('after a double-click that began on a button, the next double-click on the row text still uses the row', async () => {
+    resetStore([row({ id: 1, text: 'Primera', result: 'First' }), row({ id: 2, text: 'Segunda' })]);
+    await mountScreen();
+    doubleClick(inRow(0, 'history-copy'));
+    await flush();
+    expect(useCalls()).toHaveLength(0);
+    doubleClick(inRow(1, 'history-row-text'));
+    await flush();
+    expect(useCalls()).toHaveLength(1);
+    expect(useCalls()[0][1]).toMatchObject({ text: 'Segunda' });
   });
 });
