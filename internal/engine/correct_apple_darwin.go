@@ -35,14 +35,20 @@ func bridgeCorrectAvailability(locale string) []byte {
 // on the main thread: the callers are service goroutines.
 //
 // An older dylib without the token entry (both new entries come from the same bridge build) is
-// served by today's kai_correct, which cannot be cancelled and is bounded by its own wait.
+// served by today's kai_correct, which cannot be cancelled: runAbandonable returns on a Stop at once
+// and leaves the old call to finish in the background (its 45 s wait bounds it there).
 func bridgeCorrect(ctx context.Context, req CorrectRequest) ([]byte, error) {
 	outBuf := make([]byte, 1<<16) // 64 KB: the input is capped far below this, JSON escaping included
 	if swiftbridge.KaiCorrectToken == nil || swiftbridge.KaiCorrectCancel == nil {
 		if err := ctx.Err(); err != nil {
 			return nil, context.Cause(ctx)
 		}
-		n := swiftbridge.KaiCorrect(req.Instructions, req.Text, unsafe.Pointer(&outBuf[0]), int32(len(outBuf))) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		n, err := runAbandonable(ctx, func() int32 {
+			return swiftbridge.KaiCorrect(req.Instructions, req.Text, unsafe.Pointer(&outBuf[0]), int32(len(outBuf))) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		})
+		if err != nil {
+			return nil, err
+		}
 		if n < 0 {
 			return nil, errCorrectionFailed
 		}

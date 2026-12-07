@@ -168,16 +168,19 @@ func (v *VisionOCR) Recognize(ctx context.Context, req model.OcrRequest) (*model
 // callBridge is the raw blocking Vision call: it returns the payload length the bridge wrote into
 // outBuf. With the current bridge it is the token entry, run through runCancellable so a ctx that
 // ends cancels the Swift work (kai_ocr_cancel); both entries come from the same bridge build. An
-// older dylib without them gets the old kai_ocr (it cannot be cancelled). Its only error is a ctx
-// that had already ended (the bridge is then never called).
+// older dylib without them gets the old kai_ocr, which cannot be cancelled but is abandoned on a Stop. Its only error is a ctx
+// that ended (the old entry then returns at once through runAbandonable, its call left to finish).
 func (v *VisionOCR) callBridge(ctx context.Context, b64 string, correct bool, retryCount int, outBuf []byte) (int32, error) {
 	retry := int32(min(retryCount, math.MaxInt32)) //nolint:gosec // clamped above
 	if swiftbridge.KaiOCRToken == nil || swiftbridge.KaiOCRCancel == nil {
 		if err := ctx.Err(); err != nil {
 			return 0, context.Cause(ctx)
 		}
-		// Call the Swift bridge: unsafe.Pointer is required for the C/Swift interop.
-		return swiftbridge.KaiOCR(b64, unsafe.Pointer(&outBuf[0]), int32(len(outBuf)), boolToInt32(correct), olderBridgeOCRWaitSec, retry), nil //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		// Call the Swift bridge: unsafe.Pointer is required for the C/Swift interop. The old entry has no
+		// cancel, so runAbandonable returns on a Stop and leaves the call to finish (outBuf is not read).
+		return runAbandonable(ctx, func() int32 {
+			return swiftbridge.KaiOCR(b64, unsafe.Pointer(&outBuf[0]), int32(len(outBuf)), boolToInt32(correct), olderBridgeOCRWaitSec, retry) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		})
 	}
 	token := nextAppleToken()
 	var n int32

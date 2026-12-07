@@ -232,12 +232,7 @@ func CaptureRegion(ctx context.Context) ([]byte, error) {
 		// screencapture exit status 1 immediately. Interactive drag-select uses -i only.
 		cmd := exec.CommandContext(ctx, "screencapture", "-i", "-x", path)
 		if err := cmd.Run(); err != nil {
-			// screencapture exits non-zero when the user presses ESC to cancel: the user's stop,
-			// not a system error. The exit status rides along as technical detail.
-			if ctx.Err() == nil {
-				return nil, fmt.Errorf("%w (%v)", ErrCaptureCancelled, err)
-			}
-			return nil, fmt.Errorf("%s: %w", i18n.T("err.ocr_region_capture_failed"), err)
+			return nil, captureRunError(ctx, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -279,4 +274,16 @@ func CaptureScreenshot() ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(path)
+}
+
+// captureRunError classifies screencapture's run error (issue #245). screencapture exits with
+// status 1 when the user presses Esc in the picker: that is the user's stop, ErrCaptureCancelled,
+// with the exit status as technical detail. Anything else (screencapture missing, a crash, another
+// exit status, or a ctx that ended) is a real capture failure and keeps its error copy.
+func captureRunError(ctx context.Context, err error) error {
+	var exitErr *exec.ExitError
+	if ctx.Err() == nil && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return fmt.Errorf("%w (%v)", ErrCaptureCancelled, err)
+	}
+	return fmt.Errorf("%s: %w", i18n.T("err.ocr_region_capture_failed"), err)
 }
