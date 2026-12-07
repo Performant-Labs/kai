@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"cnb.cool/dtapp/kai/internal/engine"
 	"cnb.cool/dtapp/kai/internal/langpref"
@@ -38,7 +37,6 @@ type fakeCorrector struct {
 	status engine.CorrectionStatus // "" reads as available
 	out    string
 	err    error
-	block  bool // wait for the context instead of answering
 	calls  int
 	req    engine.CorrectRequest
 	langs  []model.Language
@@ -60,12 +58,8 @@ func (f *fakeCorrector) Correct(ctx context.Context, req engine.CorrectRequest) 
 	f.mu.Lock()
 	f.calls++
 	f.req = req
-	block, out, err := f.block, f.out, f.err
+	out, err := f.out, f.err
 	f.mu.Unlock()
-	if block {
-		<-ctx.Done()
-		return "", context.Cause(ctx)
-	}
 	return out, err
 }
 
@@ -353,17 +347,9 @@ func TestCorrectSourceDroppingTrailingPunctuationIsRejected(t *testing.T) {
 	}
 }
 
-func TestCorrectSourceTimeoutTranslatesTheOriginal(t *testing.T) {
-	fc := &fakeCorrector{block: true}
-	svc := newCorrectService(t, fc, spanishEverywhere())
-	svc.correctTimeout = 40 * time.Millisecond
-	start := time.Now()
-	got := correct(svc, badMX, model.ESMX)
-	assertNoCorrection(t, "timeout", got, badMX, model.CorrectionFailed)
-	if time.Since(start) > 3*time.Second {
-		t.Errorf("the call took %v, the timeout did not bound it", time.Since(start))
-	}
-}
+// Issue #245 (ADR-0001): the 30 s correction timeout this file used to pin is gone. Its place is
+// taken by TestCorrectionIsCancelledByItsRequestID and TestCorrectionContextHasNoDeadline
+// (stop_everywhere_test.go): a correction ends when it answers or when the user stops it.
 
 func TestCorrectSourceLanguageFollowsTheText(t *testing.T) {
 	const english = "I would like to go to the market tomorrow morning"

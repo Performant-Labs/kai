@@ -35,16 +35,22 @@ func TestCorrectEntryPoints(t *testing.T) {
 	if !strings.Contains(src, ".greedy") {
 		t.Error("kai_correct does not sample greedily")
 	}
-	// Never the main thread: the call runs from a service goroutine and waits on a semaphore.
+	// Never the main thread: the call runs from a service goroutine and waits for its answer.
 	for _, banned := range []string{"DispatchQueue.main", "MainActor", "NSApp.", "RunLoop.main"} {
 		if strings.Contains(src, banned) {
 			t.Errorf("apple_correct.swift uses %q: the model call must not touch the main thread", banned)
 		}
 	}
-	// The wait is bounded: a model that never answers cannot hold a goroutine forever.
-	waits := regexp.MustCompile(`(?m)^.*sema\.wait.*$`).FindAllString(src, -1)
-	if len(waits) != 1 || !strings.Contains(waits[0], "timeout:") {
-		t.Errorf("waits = %q, want exactly one, with a timeout", waits)
+	// Issue #245 (ADR-0001) inverts what #208 pinned here: the wait has no timer. A model that is
+	// slow is stopped by the user (kai_correct_cancel, see stop_seam_source_test.go), not by a
+	// fixed 45 s limit.
+	if strings.Contains(src, "CORRECT_WAIT_SECONDS") {
+		t.Error("apple_correct.swift still declares CORRECT_WAIT_SECONDS; the correction has no fixed limit")
+	}
+	for _, w := range regexp.MustCompile(`(?m)^.*\.wait\(.*$`).FindAllString(src, -1) {
+		if strings.Contains(w, "timeout:") {
+			t.Errorf("apple_correct.swift still waits with a timeout: %q", strings.TrimSpace(w))
+		}
 	}
 	// The user's text is never written to the bridge log: a log line may interpolate a length
 	// (input.count) but never the text, the instructions or the answer themselves.
@@ -62,7 +68,8 @@ func TestCorrectEntryPoints(t *testing.T) {
 			t.Errorf("apple_correct.swift never says %q", s)
 		}
 	}
-	for _, s := range []string{BridgeErrCorrectRefused, BridgeErrCorrectFailed, BridgeErrCorrectTimeout} {
+	// (BridgeErrCorrectTimeout is no longer a code the correction can answer with, issue #245.)
+	for _, s := range []string{BridgeErrCorrectRefused, BridgeErrCorrectFailed} {
 		if !strings.Contains(readSwift(t, "bridge_errors.swift"), `"`+s+`"`) {
 			t.Errorf("bridge_errors.swift has no %q constant", s)
 		}

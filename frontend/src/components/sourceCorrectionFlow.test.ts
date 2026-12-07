@@ -286,3 +286,45 @@ describe('what the correction never does', () => {
     expect(localStorage.length).toBe(0);
   });
 });
+
+// Issue #245 (run K: #232, #129): the correction can be stopped. The backend answers a stopped
+// correction with status 'cancelled' (model.CorrectionCancelled), which means "do not translate";
+// the window also turns an answer that lands after its own Stop into that answer (A's warn 8). This
+// flow is the one owner of correct -> switch -> translate, so the rule lives here: a cancelled answer
+// stops the whole arrival (no plan, no translation), applies nothing, and is not remembered, so the
+// next Translate asks the model again.
+describe('a stopped correction (#245)', () => {
+  const CANCELLED: CorrectionAnswer = {
+    corrected: false,
+    status: 'cancelled',
+    text: ORIGINAL,
+    original: ORIGINAL,
+    changes: null,
+  };
+
+  it('Translate stops at the correction: no switch is planned, nothing is translated, nothing is remembered', async () => {
+    const { order, correct, plan, translate, applied, busy, sw } = setup({ answer: CANCELLED });
+    await sw.translateWithSwitch();
+    expect(order).toEqual(['correct']);
+    expect(plan).not.toHaveBeenCalled();
+    expect(translate).not.toHaveBeenCalled();
+    expect(applied.at(-1) ?? null).toBeNull();
+    expect(busy).toEqual([true, false]);
+    // Not memoized: the next Translate of the same text asks the model again.
+    await sw.translateWithSwitch();
+    expect(correct).toHaveBeenCalledTimes(2);
+  });
+
+  it('an arrival that translates only when it switched stops too', async () => {
+    const { order, plan, translate, sw } = setup({
+      answer: CANCELLED,
+      from: 'en',
+      plan: { switched: true, from: 'es-MX', to: 'en' },
+    });
+    sw.newArrival();
+    await sw.translateIfSwitched(ORIGINAL);
+    expect(order).toEqual(['correct']);
+    expect(plan).not.toHaveBeenCalled();
+    expect(translate).not.toHaveBeenCalled();
+  });
+});
