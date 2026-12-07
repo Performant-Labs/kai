@@ -15,3 +15,9 @@
 - **Assumed:** Promotion of the unexported `notConfigured` method through the embedded pointer satisfies `notConfiguredMarker`, because it is the same package. The guard's `notconfigured` row and the LLM rows confirm it at run time. On a `Prompt` error, the answer is returned alongside the error, as `Translate` does with `res`. Callers ignore it.
 - **Hedged:** golangci-lint could not run locally (the binary was built with go1.27.1 and cannot read go1.27.4 export data). gofmt is clean, and vet reports nothing in `secrets.go`. `archChanged` is reported false, because the signature and package boundary are unchanged.
 - **Evidence:** a targeted `go test -run "TestWithSecrets|TestContextTranslate"` and the full `bash scripts/test-unit.sh` (Go all ok; frontend 91 files / 1000 tests passed; release-script tests ok), both under the build-env process guard. Handoff: docs/handoffs/0246-run-l-llm-stored-keys/handoff-F.md; evidence: evidence.md.
+
+## Phase 7 (Verify, GREEN + Tier 2) - T - 2026-12-07
+- **Decided:** PASS. The full `scripts/test-unit.sh` exits 0 and reproduces F's report. Tier 2 is clean for every criterion. No test needed repair, because F flagged none.
+- **Assumed:** golangci-lint's local failure is the toolchain mismatch already seen in T-red and F, and not a finding on this change.
+- **Hedged:** Two temporary mutations of `secrets.go` (unredacted `Prompt`; the prompt variant never chosen) made the expected tests fail. Both were reverted, and `git status` was clean afterwards. AC3 and AC6 are checked by inspection, since they are documentation.
+- **Evidence:** `bash scripts/test-unit.sh` exit 0 under the build-env guard; the mutation runs of `go test -run "TestWithSecrets|TestContextTranslate"`; gofmt and vet on `secrets.go`. Handoff: docs/handoffs/0246-run-l-llm-stored-keys/handoff-T-green.md.
