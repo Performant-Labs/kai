@@ -20,3 +20,9 @@
 - **Assumed:** A separate skip line (not an edit of the existing #242/#221/#247 one) is acceptable: `[0.7.0]` already carries three skip lines, and `scripts/changelog-check.sh` reads every `#N` in `[Unreleased]` outside Known Issues, so both forms count #139 and #248 as covered. A separate line also keeps a merge with another wave-2 run's skip-line edit conflict-free in the common case.
 - **Hedged:** The skip form is not the "Internal line" the brief literally names; A finding 7 made that call (a visible line ships in the release notes, and the changelog has no Internal heading). If O wants a visible line, criterion 7 needs amending; S judges compliance.
 - **Evidence:** `bash scripts/test-unit.sh` under the build env and process guard: exit 0, real 4m38.8s; Go packages all `ok`; vitest 94 files / 1003 tests passed (Duration 13.78 s); release-script tests ended `PASS`/`PASSED`. Read: brief.md, handoff-A.md (finding 7), handoff-T-red.md, `docs/releasing.md` 357-375, `scripts/changelog-check.sh` 79-109. Handoff: docs/handoffs/0248-run-n-render-tests/handoff-F.md.
+
+## T-green (Phase 7)
+- **Decided:** PASS. Full `scripts/test-unit.sh` exit 0 (94 files / 1003 tests, frontend 14.39 s); tsc and prettier clean; no production file changed (only CHANGELOG, tests and the test harness).
+- **Assumed:** F's skip-comment form of the Internal line satisfies criterion 7 (per A finding 7 and docs/releasing.md).
+- **Hedged:** Two extra mutation spot-checks (swap persistLangs, 500 ms dedupe) failed as expected; abandonRequest cancel and History shortcut are not pinned, but were not on master either.
+- **Evidence:** handoff-T-green.md; run log in session scratchpad.
