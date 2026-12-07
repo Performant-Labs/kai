@@ -204,7 +204,7 @@
   } from '../utils/translateProgress.ts';
   import { swapLanguages } from '../utils/swapLangs.ts';
   import { cueActive, type SwitchCue } from '../utils/sourceSwitch.ts';
-  import { createSourceSwitcher } from './sourceSwitchFlow.ts';
+  import { createSourceSwitcher, CORRECTION_CANCELLED } from './sourceSwitchFlow.ts';
   import {
     correctionShown,
     textToSend,
@@ -427,6 +427,11 @@
     reason: '',
   });
   let correcting = $state(false);
+  // The request id of the correction the model is working on (issue #245), from newRequestID() as
+  // the back-translation's is: the request-level Stop and Esc cancel it by this id, and an answer
+  // for any other id (one stopped or replaced while the model worked) is turned into the cancelled
+  // answer, so the flow never translates after the window said "Cancelled". '' while none runs.
+  let correctRequestId = '';
   let correction = $state<AppliedCorrection | null>(null);
   let usedCorrection = $state<AppliedCorrection | null>(null);
   const correctionOn = $derived(correctEnabled && correctAvail.available);
@@ -717,7 +722,7 @@
     focusClickEl = null;
     pressedEl = null;
     if (isStopShortcut(e)) {
-      if (!awaiting) return;
+      if (!awaiting && !correcting) return;
       e.preventDefault();
       stopRequest();
       return;
@@ -1288,15 +1293,36 @@
     },
     // The correction step (issue #208): every arrival is corrected first, and the rest of the flow
     // goes on with the corrected text.
-    correct: (req) =>
-      CorrectSource({
-        text: req.text,
-        from: req.from as TranslateLang,
-        detected: req.detected as TranslateLang,
-      }),
+    // Each call is its own request (issue #245): the window names it, and the Stop cancels it by
+    // that id. An answer that lands after the Stop (or after a newer correction took over) is the
+    // cancelled answer, which ends the arrival in sourceSwitchFlow.ts without translating.
+    correct: async (req) => {
+      const id = newRequestID();
+      correctRequestId = id;
+      let answer;
+      try {
+        answer = await CorrectSource({
+          text: req.text,
+          from: req.from as TranslateLang,
+          detected: req.detected as TranslateLang,
+          request_id: id,
+        });
+      } catch (e) {
+        // A failed call is no longer running: the flow goes on with the text as it came.
+        if (correctRequestId === id) correctRequestId = '';
+        throw e;
+      }
+      if (correctRequestId !== id) return cancelledCorrection(req.text);
+      correctRequestId = '';
+      return answer;
+    },
     isCorrectionEnabled: () => correctionOn,
     onCorrection: (c) => (correction = c),
-    onCorrecting: (busy) => (correcting = busy),
+    // The end of a correction the Stop already ended, or one a newer correction replaced, must not
+    // clear the busy state of the one now running.
+    onCorrecting: (busy) => {
+      if (busy || correctRequestId === '') correcting = busy;
+    },
   });
 
   // Whether the correction can run on this Mac (the backend's answer), read once the window is up.
@@ -1562,11 +1588,40 @@
     };
   }
 
+  // The cancelled answer of a correction (model.CorrectionCancelled): the text as it came, nothing
+  // changed. The flow reads it as "stop here, do not translate".
+  function cancelledCorrection(text: string) {
+    return {
+      corrected: false,
+      status: CORRECTION_CANCELLED,
+      reason: '',
+      text,
+      original: text,
+      language: '',
+      changes: null,
+    };
+  }
+
+  // Stops the correction the model is working on (issue #245): the backend cancels it by its id,
+  // and the wait ends at once. The source stays as typed, and the arrival does not go on to
+  // translate (its answer, whenever it lands, is the cancelled one).
+  function stopCorrection() {
+    if (correctRequestId !== '') CancelTranslate(correctRequestId, '').catch(reportCancelFailure);
+    correctRequestId = '';
+    correcting = false;
+  }
+
   // The request-level Stop: the source footer's Cancel and Esc. Does nothing while no request is
-  // open. The wait ends at once (the abandon helper, which also cancels the request at the backend),
-  // and a toast says it was cancelled.
+  // open and no correction runs. The wait ends at once (the abandon helper, which also cancels the
+  // request at the backend), and a toast says it was cancelled. A correction still running (issue
+  // #245) is stopped the same way.
   function stopRequest() {
-    if (!awaiting) return;
+    if (!awaiting && !correcting) return;
+    if (correcting) stopCorrection();
+    if (!awaiting) {
+      showToast(t('translate.cancelled'));
+      return;
+    }
     if (requestSnapshot !== null) {
       const out = stopOutcome(requestSnapshot);
       results = out.pane.results;
@@ -2272,10 +2327,17 @@
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
             </button>
-            <!-- The request-level Stop (issue #109's Cancel, #129): only while a request is open,
-                 left of Translate; Esc does the same. The wait ends at once, every engine that has
-                 not reported gets its previous result back, and a toast says it was cancelled. -->
-            {#if awaiting}
+            <!-- The request-level Stop (issue #109's Cancel, #129): only while a request is open or
+                 the grammar correction runs (#245), left of Translate; Esc does the same. The wait
+                 ends at once, every engine that has not reported gets its previous result back, a
+                 stopped correction leaves the text as typed and translates nothing, and a toast
+                 says it was cancelled. -->
+            {#if correcting}
+              <span class="text-xs text-[var(--app-muted)]" data-testid="correcting-status"
+                >{t('translate.correcting')}</span
+              >
+            {/if}
+            {#if awaiting || correcting}
               <button
                 class="u-btn u-btn--ghost u-no-drag px-3 py-1.5 text-sm"
                 onclick={stopRequest}

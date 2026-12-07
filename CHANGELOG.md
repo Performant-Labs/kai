@@ -9,6 +9,13 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 <!-- changelog-skip: #242 #221 #247 (Wails server mode compiles for headless UI walkthroughs, test hygiene and removed orphaned CI files: no change to the app) -->
 
+### Added
+- Screenshot window and grammar correction now have a Stop. While the screenshot window recognizes text, a Cancel shows under "Recognizing text…"; Cancel or Esc stops the recognition itself (Vision or Tesseract), shows "Cancelled" and puts back the result the window showed before, or keeps the captured image with a "Cancelled" pane on a first capture. Esc while the window translates is Cancel all. While "Correct grammar and wording" runs, the translate window shows "Correcting grammar and wording…" with Cancel; Cancel or Esc stops Apple's on-device model, leaves the text as you typed it and translates nothing. Pressing Esc in the region picker is treated as a cancel, not an error. None of these writes a History row, and the log says `cancelled` (#232).
+- Every running request can now be stopped: text translation (since 0.7.0), screenshot recognition and translation, grammar correction, the context retranslation and the back-translation all end on Stop or Esc (#129).
+
+### Changed
+- No fixed time limit is left on screenshot, OCR and grammar-correction requests (ADR-0001): the 30 s limit on the screenshot flow, the 60 s OCR limit (with its 10 s headroom), Tesseract's own limit, Vision's wait in the Swift bridge, the 30 s correction limit and the bridge's 45 s wait for the model are gone. A request runs until it answers or you stop it. The OCR timeout setting is gone from Settings > Engines for Vision and Tesseract; a value an earlier version saved is ignored (#232).
+
 ### Bug Fixes
 - History: a double-click on a row's Delete now deletes only that row. The second press used to land on the next row's Delete after the list moved up, so two rows were deleted. A double-click that begins on any row button (Use, Copy, Delete, Show more) now does that button's job once and never also uses a row, wherever the second press lands, in the History window and in Settings > History (#240).
 - History: with a row selected, Enter on a focused Use, Copy, Delete or Show more button now presses that button. It used to use the selected row instead, so Enter on the Delete button of another row brought back the selected one and deleted nothing (#240).

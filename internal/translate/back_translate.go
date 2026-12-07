@@ -25,7 +25,7 @@ import (
 // only lengths and the engine's name.
 
 // sessionBackTranslate is the request session of the back-translation. It must not collide with
-// sessionTranslate, sessionContextTranslate or the screenshot sessions.
+// sessionTranslate, sessionContextTranslate, sessionCorrect or the screenshot sessions.
 const sessionBackTranslate = "back-translate"
 
 // BackTranslate translates req.Text (the displayed result) from req.From to req.To, with the

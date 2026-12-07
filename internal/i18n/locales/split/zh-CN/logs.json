@@ -66,7 +66,6 @@
   "log.screenshot_translate_start": "[截图翻译] 开始翻译",
   "log.screenshot_assemble_done": "[截图翻译] 结果组装完成",
   "log.screenshot_engine_start": "[截图翻译] 翻译引擎开始",
-  "log.screenshot_ocr_timeout": "[截图翻译] OCR 超时",
   "log.engine_query_id_failed": "查询引擎 ID 失败",
   "log.service_accessibility_unauthorized": "辅助功能未授权：复制键/模拟按键可能不生效，请在系统设置中授予本应用辅助功能权限",
   "log.accessibility_query": "[动态桥接] 辅助功能授权查询",

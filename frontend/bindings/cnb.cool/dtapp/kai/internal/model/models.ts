@@ -123,17 +123,22 @@ export interface CorrectionAvailability {
  * CorrectionRequest asks translate.Service.CorrectSource to correct the grammar and word choice of
  * text that has just arrived (issue #208): the text, the source language the window shows, and
  * optionally a detection the caller already holds (the one a #161 result carried).
+ * 
+ * RequestID names the correction as a request (issue #245): the id CancelTranslate(requestID, "")
+ * stops it by. The window sends a new one with every call; empty: the backend names it.
  */
 export interface CorrectionRequest {
     "text": string;
     "from": Language;
     "detected": Language;
+    "request_id": string;
 }
 
 /**
  * CorrectionStatus says why a CorrectionRequest was answered the way it was. Only Corrected means
- * the text changed; every other value is "translate the text as it came", and tells a test (and a
- * log line) which rule decided.
+ * the text changed. Cancelled means "do not translate": the user stopped the correction (or a newer
+ * one replaced it), so the flow that asked ends there (issue #245). Every other value is "translate
+ * the text as it came", and tells a test (and a log line) which rule decided.
  */
 export enum CorrectionStatus {
     /**
@@ -177,7 +182,7 @@ export enum CorrectionStatus {
     CorrectionUnavailable = "unavailable",
 
     /**
-     * the provider errored, refused or timed out
+     * the provider errored or refused
      */
     CorrectionFailed = "failed",
 
@@ -185,6 +190,11 @@ export enum CorrectionStatus {
      * the output failed a guard
      */
     CorrectionRejected = "rejected",
+
+    /**
+     * the user stopped it, or a newer one replaced it: do not translate
+     */
+    CorrectionCancelled = "cancelled",
 };
 
 /**
@@ -325,12 +335,6 @@ export interface OcrRequest {
      * default true.
      */
     "correct_text"?: boolean | null;
-
-    /**
-     * TimeoutSec is the Vision OCR timeout in seconds. <=0 lets engines use their own
-     * defaults (vision defaults to 60s).
-     */
-    "timeout_sec"?: number;
 
     /**
      * RetryCount is the Vision OCR failure-fallback retry count (for transient rejections

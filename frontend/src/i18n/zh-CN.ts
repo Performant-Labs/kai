@@ -59,6 +59,7 @@ export const zh: Dict = {
     translatedFromDetected: '译自自动识别的{lang}',
     sourceSwitched: '源语言已切换为{from}，目标语言现为{to}。',
     correctSource: '纠正语法和用词',
+    correcting: '正在纠正语法和用词…',
     correctSourceHint:
       '翻译前，用苹果的设备端模型纠正文本的语法和用词，并替换夹杂的外语词。文本不会离开你的 Mac。',
     correctUnavailable: '不可用：此 Mac 目前无法使用苹果的设备端模型。',
@@ -301,8 +302,6 @@ export const zh: Dict = {
     engineOcrLangs: '识别语言',
     engineOcrCorrect: '语言校正模式',
     engineOcrCorrectDesc: '开启后识别更准（默认）；关闭后更快，偶发卡死概率更低',
-    engineOcrTimeout: 'OCR 超时（秒）',
-    engineOcrTimeoutDesc: '单次 OCR 的最长等待时间，超时将返回失败',
     engineOcrRetry: 'OCR 失败重试次数',
     engineOcrRetryDesc:
       '识别瞬拒（CRImageReaderError）时的额外重试次数（不含第一次尝试），仅 macOS Vision 生效，默认 2；设为 0 即关闭重试（只试一次）',

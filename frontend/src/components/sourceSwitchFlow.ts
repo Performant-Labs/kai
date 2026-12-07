@@ -61,7 +61,8 @@ export interface SourceSwitchDeps {
   /**
    * Told why an arrival ended without a switch (issue #16), so a miss is never silent: the
    * backend's own reason when the planner said no, else the frontend's (declined, text_changed,
-   * pair_changed, plan_failed, source_auto, or why the selects refused the plan). Logging only.
+   * pair_changed, plan_failed, source_auto, correction_cancelled, or why the selects refused the
+   * plan). Logging only.
    */
   onSkip?: (reason: string) => void;
   /**
@@ -79,6 +80,16 @@ export interface SourceSwitchDeps {
   /** Told when the model starts and stops working, so the window can show it. */
   onCorrecting?: (busy: boolean) => void;
 }
+
+/**
+ * The correction answer that stops the arrival (issue #245, model.CorrectionCancelled): the user
+ * stopped the correction, or a newer one replaced it. The window also turns an answer that lands
+ * after its own Stop into this one.
+ */
+export const CORRECTION_CANCELLED = 'cancelled';
+
+/** An arrival the user stopped at its correction: nothing is planned, applied or translated. */
+const STOPPED = Symbol('stopped');
 
 export function createSourceSwitcher(deps: SourceSwitchDeps) {
   let cue: SwitchCue | null = null;
@@ -98,9 +109,10 @@ export function createSourceSwitcher(deps: SourceSwitchDeps) {
   /**
    * The text the rest of the arrival works on: the corrected text when the backend corrected it,
    * else the text as it came. Records the correction with the window either way, so a stale one
-   * never survives into an arrival that has none.
+   * never survives into an arrival that has none. STOPPED when the correction was stopped (issue
+   * #245): the arrival ends there, with nothing applied or remembered.
    */
-  async function workingText(text: string, detected: string): Promise<string> {
+  async function workingText(text: string, detected: string): Promise<string | typeof STOPPED> {
     const from = deps.getPair().from;
     // (An Auto source never gets here: autoSwitch returns first, and clears the correction.)
     const off = !deps.isCorrectionEnabled?.() || correctionDeclined.trim() === text.trim();
@@ -126,6 +138,12 @@ export function createSourceSwitcher(deps: SourceSwitchDeps) {
         memo = { key, answer };
       }
     }
+    // A stopped correction stops the whole arrival: no plan, no translation, nothing applied. It
+    // was never memoized above, so the next arrival of the same text asks the model again.
+    if (answer?.status === CORRECTION_CANCELLED) {
+      setCorrection(null);
+      return STOPPED;
+    }
     // The user moved on while the model worked: this answer is not for the text on screen.
     if (deps.getText() !== text) return text;
     const applied = acceptCorrection(answer, text);
@@ -140,6 +158,14 @@ export function createSourceSwitcher(deps: SourceSwitchDeps) {
 
   /** Switches the pair for `text` when the backend says so; returns whether it did. */
   async function autoSwitch(text: string, detected = ''): Promise<boolean> {
+    return (await arrive(text, detected)) === true;
+  }
+
+  /**
+   * One arrival: the correction, then the switch. true when it switched, false when it did not,
+   * STOPPED when the user stopped its correction (then nothing translates either).
+   */
+  async function arrive(text: string, detected: string): Promise<boolean | typeof STOPPED> {
     if (deps.getPair().from === deps.autoCode) {
       setCorrection(null);
       deps.onSkip?.('source_auto');
@@ -147,6 +173,10 @@ export function createSourceSwitcher(deps: SourceSwitchDeps) {
     }
     // Correct first (issue #208); the switch is planned on the text that will be translated.
     const working = await workingText(text, detected);
+    if (working === STOPPED) {
+      deps.onSkip?.('correction_cancelled');
+      return STOPPED;
+    }
     if (isDeclined(declined, text)) {
       deps.onSkip?.('declined');
       return false;
@@ -192,12 +222,12 @@ export function createSourceSwitcher(deps: SourceSwitchDeps) {
     autoSwitch,
     /** Translate the source text, switching the pair first when the text is in another language. */
     async translateWithSwitch() {
-      await autoSwitch(deps.getText());
+      if ((await arrive(deps.getText(), '')) === STOPPED) return;
       await deps.translate();
     },
     /** For an arrival that does not translate by itself: translate only when it switched. */
     async translateIfSwitched(text: string, detected = '') {
-      if (await autoSwitch(text, detected)) await deps.translate();
+      if ((await arrive(text, detected)) === true) await deps.translate();
     },
     /** A new text arrived: an undo of an earlier text's switch does not carry over. */
     newArrival() {

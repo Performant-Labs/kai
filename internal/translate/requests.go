@@ -11,7 +11,9 @@ import (
 
 // The request registry (issue #109).
 //
-// Every fan-out of a translation (TranslateMulti, and the two screenshot flows) is a request: it
+// Every fan-out of a translation (TranslateMulti, and the two screenshot flows) is a request, and so
+// are the single-call requests (the context retranslation, the back-translation and the grammar
+// correction, issue #245; a screenshot run's OCR runs under its request's context too): it
 // has an id, belongs to a session, and owns one cancel-only context per engine. The registry is
 // what lets a cancel reach a running engine (CancelTranslate) and what lets a newer request of the
 // same session replace the running one (superseding). Nothing in it ever times out: a request ends
@@ -36,8 +38,9 @@ var (
 )
 
 // sessionTranslate is the session of the translate window's requests (TranslateMulti). The
-// screenshot flows are keyed by events.ScreenshotSessionScreenshot / ScreenshotSessionInput, which
-// this value must not collide with.
+// screenshot flows are keyed by events.ScreenshotSessionScreenshot / ScreenshotSessionInput, and
+// the single-call requests by sessionContextTranslate, sessionBackTranslate and sessionCorrect,
+// which this value must not collide with.
 const sessionTranslate = "translate"
 
 // requestRegistry holds the running requests. The zero value is ready to use.

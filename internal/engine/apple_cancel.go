@@ -94,3 +94,22 @@ func appleCancelOutcome(ctx context.Context, code string) (err error, handled bo
 	}
 	return nil, false
 }
+
+// runAbandonable runs an older bridge's blocking call, one with no cancel entry (issue #245). It
+// returns the call's result, or ctx's cause as soon as ctx ends, so the user's Stop still returns at
+// once on an older dylib. The call itself cannot be stopped: it finishes in the background and its
+// result is dropped. The caller must not read any buffer the call writes into once this returns an
+// error.
+func runAbandonable(ctx context.Context, call func() int32) (int32, error) {
+	if ctx.Err() != nil {
+		return 0, context.Cause(ctx)
+	}
+	done := make(chan int32, 1)
+	go func() { done <- call() }()
+	select {
+	case n := <-done:
+		return n, nil
+	case <-ctx.Done():
+		return 0, context.Cause(ctx)
+	}
+}

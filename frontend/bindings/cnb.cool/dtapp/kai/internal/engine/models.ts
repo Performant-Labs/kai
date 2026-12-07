@@ -182,12 +182,6 @@ export enum FieldWidget {
     WidgetOCRLangs = "ocr_langs",
 
     /**
-     * WidgetOCRTimeout is the OCR timeout in seconds (positive integer), written to
-     * Extra.timeout_sec
-     */
-    WidgetOCRTimeout = "ocr_timeout",
-
-    /**
      * WidgetOCRCorrect is the OCR language-correction toggle, written to Extra.correct_text
      * (only meaningful for vision)
      */

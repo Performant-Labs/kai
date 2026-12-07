@@ -41,6 +41,7 @@
   import { learnFromSelection } from '../utils/langLearn.ts';
   import { isTargetDisabled } from '../utils/targetCapability.ts';
   import { isSettingsShortcut } from '../utils/settingsShortcut.ts';
+  import { isStopShortcut } from '../utils/stopShortcut.ts';
   import { ShowSettings } from '@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts';
   import { persisted, pinKey } from '../stores/persisted';
 
@@ -50,8 +51,20 @@
   // composition keeps its keys, and it routes through the same ShowSettings binding as the
   // translate window's gear: the Go side lowers a pinned translate window on that path (#69)
   // and shows Settings with showAndFocus; this window stays open.
+  // Esc (issue #245) stops whatever this window is doing: the text recognition (the same as its
+  // Cancel), or the translation (the same as Cancel all). It does nothing while nothing runs.
   function onKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (isStopShortcut(e)) {
+      if (ocrRunning) {
+        e.preventDefault();
+        stopOcr();
+      } else if (hasPending) {
+        e.preventDefault();
+        cancelAll();
+      }
+      return;
+    }
     if (!isSettingsShortcut(e)) return;
     e.preventDefault();
     void ShowSettings();
@@ -84,9 +97,16 @@
   // that carries no window, so the id is adopted from this window's own pushes and progress events
   // of any other request (say the translate window's) are ignored.
   let requestId = $state('');
-  // A run this window cancelled by closing: its late pushes (the cancelled placeholders) must not
-  // bring the cleared window back.
+  // A run this window cancelled by closing, or stopped while it recognized text: its late pushes
+  // (the cancelled placeholders) must not bring the cleared or restored window back.
   let abandonedRequestId = '';
+  // The result the window showed before the current run's first push (issue #245): a run's image
+  // replaces it at once, so a Stop during the text recognition puts it back ("the previous result
+  // stays"). null when there was none to keep (the first capture, or a result with no text).
+  let previousResult: ScreenshotResult | null = null;
+  // The text recognition of a first capture was stopped: the captured image stays, with the
+  // cancelled pane (not worded or styled as a failure, ADR-0001).
+  let ocrCancelled = $state(false);
   // The engines of the current run that have started, with what is known about each. An engine is
   // pending until its card arrives in result.translations (whatever its outcome).
   let pending = $state<Record<string, ProgressState>>({});
@@ -154,6 +174,12 @@
   );
   const expandedEngines = $derived(new Set(successEngines.slice(0, 2)));
 
+  // The run's text recognition is running (issue #245): the image is pushed, its text not yet. Its
+  // Cancel and Esc stop it by the run's id.
+  const ocrRunning = $derived(
+    !!result && !result.error && !result.text && !ocrCancelled && requestId !== '',
+  );
+
   // Engines started and not yet reported: each gets a pending card with its elapsed time and its
   // own Cancel (issue #109), and while any exists the results header offers Cancel all.
   const pendingEngines = $derived(
@@ -186,7 +212,8 @@
   }
 
   // The Cancel controls only ask the backend to stop; each cancelled engine then reports a
-  // cancelled placeholder card through the usual push.
+  // cancelled placeholder card through the usual push. Cancel all (its button and Esc) also shows
+  // the "Cancelled" toast, as the translate window's Cancel does (issue #245, wireframe A4).
   function reportCancelFailure(e: unknown) {
     console.error(t('log.screenshotCancelFailed'), e);
   }
@@ -194,7 +221,27 @@
     if (requestId) CancelTranslate(requestId, engine).catch(reportCancelFailure);
   }
   function cancelAll() {
-    if (requestId) CancelTranslate(requestId, '').catch(reportCancelFailure);
+    if (!requestId) return;
+    CancelTranslate(requestId, '').catch(reportCancelFailure);
+    showToast(t('translate.cancelled'));
+  }
+  // Stops the run's text recognition (issue #245): the backend cancels the run by its id, which
+  // ends the OCR engine's own work, and the run's late pushes are ignored. The result shown before
+  // the run comes back; with none, the captured image stays with the cancelled pane. The toast
+  // says it was cancelled, as the translate window's Stop does.
+  function stopOcr() {
+    if (!ocrRunning) return;
+    abandonedRequestId = requestId;
+    CancelTranslate(requestId, '').catch(reportCancelFailure);
+    requestId = '';
+    pending = {};
+    if (previousResult) {
+      result = previousResult;
+    } else {
+      ocrCancelled = true;
+    }
+    previousResult = null;
+    showToast(t('translate.cancelled'));
   }
   // The window is being closed: cancel its run so nothing keeps working unseen (issue #109), and
   // remember the id so the run's late pushes are ignored.
@@ -242,6 +289,8 @@
     // next Show (which manifests as being occluded).
     abandonRun();
     result = null;
+    previousResult = null;
+    ocrCancelled = false;
     if (imgEl) imgEl.src = '';
     try {
       Window.Close();
@@ -281,6 +330,9 @@
       if (newRun) {
         requestId = data.request_id;
         pending = {};
+        // Kept so a Stop during this run's text recognition can put it back (issue #245).
+        previousResult = result && result.text && !result.error ? result : null;
+        ocrCancelled = false;
       }
       // Raw event pushed by the backend (backend→frontend), first-hand evidence: what did the backend actually push?
       console.debug(t('log.screenshotLogOcrEvent'), {
@@ -384,6 +436,8 @@
     if (name !== WindowScreenshot) return;
     abandonRun();
     result = null;
+    previousResult = null;
+    ocrCancelled = false;
     if (imgEl) imgEl.src = '';
   });
 
@@ -488,8 +542,21 @@
             >
             <span class="text-xs">{t('screenshot.retryHint')}</span>
           </div>
+        {:else if ocrCancelled}
+          <!-- The text recognition of a first capture was stopped (issue #245): the image stays,
+               and this is a cancel, not a failure (no "Recognition failed", no danger colour). -->
+          <div
+            class="flex flex-1 flex-col items-center justify-center gap-3 text-[var(--app-muted)]"
+            data-testid="screenshot-ocr-cancelled"
+          >
+            <span class="text-lg font-medium text-[var(--app-fg-strong)]"
+              >{t('screenshot.cancelled')}</span
+            >
+            <span class="text-xs">{t('screenshot.retryHint')}</span>
+          </div>
         {:else if !result.text}
-          <!-- Recognizing: OCR hasn't returned the source text yet -->
+          <!-- Recognizing: OCR hasn't returned the source text yet. Its Cancel (issue #245) stops
+               the recognition; Esc does the same. -->
           <div
             class="flex flex-1 flex-col items-center justify-center gap-3 text-[var(--app-muted)]"
           >
@@ -497,6 +564,16 @@
               class="h-7 w-7 animate-spin rounded-full border-2 border-[var(--app-border)] border-t-[var(--app-accent)]"
             ></span>
             <span class="text-sm">{t('screenshot.recognizing')}</span>
+            {#if ocrRunning}
+              <button
+                class="u-btn u-btn--ghost u-no-drag px-2.5 py-1 text-xs"
+                onclick={stopOcr}
+                data-testid="screenshot-ocr-cancel"
+              >
+                <span aria-hidden="true">✕</span>
+                {t('translate.cancel')}
+              </button>
+            {/if}
           </div>
         {:else}
           <!-- Language bar: styled like the translate window's; changing language directly triggers a retranslate. -->

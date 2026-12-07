@@ -24,6 +24,8 @@ let BRIDGE_ERR_DECODE_FAILED: String = "decode_failed"
 let BRIDGE_ERR_EMPTY_IMAGE: String = "empty_image"
 let BRIDGE_ERR_BITMAP_CTX_FAILED: String = "bitmap_ctx_failed"
 let BRIDGE_ERR_BITMAP_REDRAW_FAILED: String = "bitmap_redraw_failed"
+// No current entry answers ocr_timeout (issue #245: the recognition has no timer); the literal
+// stays so the two-sided contract still names what an older dylib can answer.
 let BRIDGE_ERR_OCR_TIMEOUT: String = "ocr_timeout"
 let BRIDGE_ERR_NO_SOURCE_LANG: String = "no_source_lang"
 // kai_translate (issue #201): the Translation framework refused the pair, identified by its
@@ -43,11 +45,12 @@ let BRIDGE_ERR_LOW_LATENCY_PACK_MISSING: String = "low_latency_pack_missing"
 let BRIDGE_ERR_APPLE_TRANSLATE: String = "apple_translate"
 let BRIDGE_ERR_APPLE_OCR: String = "apple_ocr"
 // kai_translate ended because kai_translate_cancel asked it to (issue #111), not because the
-// translation failed. The Go engine decides from its own context whether anybody asked; the code
+// translation failed; likewise kai_ocr_token / kai_correct_token and their cancel entries (#245). The Go engine decides from its own context whether anybody asked; the code
 // carries no user-visible copy.
 let BRIDGE_ERR_CANCELLED: String = "cancelled"
-// kai_correct (issue #208): the on-device model declined, failed, or did not answer in time. None
-// carries user-visible copy: the text is translated as it came.
+// kai_correct (issue #208): the on-device model declined or failed. None carries user-visible copy:
+// the text is translated as it came. correct_timeout is only an older dylib's answer: the current
+// bridge has no timer (issue #245).
 let BRIDGE_ERR_CORRECT_REFUSED: String = "correct_refused"
 let BRIDGE_ERR_CORRECT_FAILED: String = "correct_failed"
 let BRIDGE_ERR_CORRECT_TIMEOUT: String = "correct_timeout"

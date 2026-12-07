@@ -27,31 +27,44 @@ func bridgeCorrectAvailability(locale string) []byte {
 	return outBuf[:n]
 }
 
-// bridgeCorrect runs the model. The Swift call blocks its goroutine (bounded by a timeout of its
-// own), so it runs in a goroutine of ours and this function returns as soon as ctx ends; the
-// abandoned call finishes by itself and its answer is dropped. The call is never made on the main
-// thread: the callers are service goroutines.
+// bridgeCorrect runs the model. The call has no time limit of its own (issue #245, ADR-0001): it
+// returns when the model answers, or as soon as ctx ends, through #111's seam: runCancellable asks
+// the bridge to cancel the call named by this token (kai_correct_cancel), the bridge answers
+// cancelled at once and the model's Task unwinds in the background. The payload's meaning, a
+// cancelled one included, is decided by parseCorrectionUnder (correct.go). The call is never made
+// on the main thread: the callers are service goroutines.
+//
+// An older dylib without the token entry (both new entries come from the same bridge build) is
+// served by today's kai_correct, which cannot be cancelled: runAbandonable returns on a Stop at once
+// and leaves the old call to finish in the background (its 45 s wait bounds it there).
 func bridgeCorrect(ctx context.Context, req CorrectRequest) ([]byte, error) {
-	type answer struct {
-		raw []byte
-	}
-	done := make(chan answer, 1)
-	go func() {
-		outBuf := make([]byte, 1<<16)                                                                           // 64 KB: the input is capped far below this, JSON escaping included
-		n := swiftbridge.KaiCorrect(req.Instructions, req.Text, unsafe.Pointer(&outBuf[0]), int32(len(outBuf))) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
-		if n < 0 {
-			done <- answer{}
-			return
+	outBuf := make([]byte, 1<<16) // 64 KB: the input is capped far below this, JSON escaping included
+	if swiftbridge.KaiCorrectToken == nil || swiftbridge.KaiCorrectCancel == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, context.Cause(ctx)
 		}
-		done <- answer{raw: outBuf[:n]}
-	}()
-	select {
-	case a := <-done:
-		if a.raw == nil {
+		n, err := runAbandonable(ctx, func() int32 {
+			return swiftbridge.KaiCorrect(req.Instructions, req.Text, unsafe.Pointer(&outBuf[0]), int32(len(outBuf))) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		})
+		if err != nil {
+			return nil, err
+		}
+		if n < 0 {
 			return nil, errCorrectionFailed
 		}
-		return a.raw, nil
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		return outBuf[:n], nil
 	}
+	token := nextAppleToken()
+	var n int32
+	if _, err := runCancellable(ctx, token, func() []byte {
+		n = swiftbridge.KaiCorrectToken(req.Instructions, req.Text, token, unsafe.Pointer(&outBuf[0]), int32(len(outBuf))) //nolint:gosec // required for the Swift interop; buffer is allocated on the Go side
+		return nil
+	}, func(token int64) { swiftbridge.KaiCorrectCancel(token) }); err != nil {
+		// ctx had already ended: the bridge was never called, and the error is the ctx's cause.
+		return nil, err
+	}
+	if n < 0 {
+		return nil, errCorrectionFailed
+	}
+	return outBuf[:n], nil
 }

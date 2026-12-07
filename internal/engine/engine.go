@@ -146,12 +146,13 @@ func DefaultEngineConfigs() []*EngineConfig {
 			Enabled: true, // Built-in key-free engines are enabled by default
 		}
 		// vision (system OCR) keeps its OCR-specific params in Extra(JSON): language correction
-		// on by default + 60s timeout.
+		// on by default. No timeout is seeded (issue #245, ADR-0001): an OCR runs until it answers
+		// or the user stops it.
 		// Note: vision uses the macOS system Vision framework with automatic language detection
 		// and needs no langs field (langs is tesseract-only; both share the Extra struct merely
 		// for format consistency — vision ignores langs).
 		if m.Name == "vision" {
-			cfg.Extra = `{"correct_text":true,"timeout_sec":60}`
+			cfg.Extra = `{"correct_text":true}`
 		}
 		// Pre-fill fields with a Default real value (endpoint / language codes etc.)
 		for _, f := range GetEngineSchema(m.Name).Fields {
@@ -386,9 +387,6 @@ const (
 	// WidgetOCRLangs is an OCR recognition-language multi-select (options from
 	// OcrLangsOptions()); the value is joined with "+" into Extra.langs
 	WidgetOCRLangs FieldWidget = "ocr_langs"
-	// WidgetOCRTimeout is the OCR timeout in seconds (positive integer), written to
-	// Extra.timeout_sec
-	WidgetOCRTimeout FieldWidget = "ocr_timeout"
 	// WidgetOCRCorrect is the OCR language-correction toggle, written to Extra.correct_text
 	// (only meaningful for vision)
 	WidgetOCRCorrect FieldWidget = "ocr_correct"
@@ -448,7 +446,7 @@ type EngineSchema struct {
 //     appends /chat/completions) + extra (as model)
 //   - baidu/tencent/youdao: appkey/appid = api_key, secret key = secret
 //   - tesseract: endpoint (optional tesseract binary path); OCR-specific params like language
-//     codes/timeout live uniformly in Extra(JSON)
+//     codes live uniformly in Extra(JSON)
 var engineSchemas = map[string]EngineSchema{
 	// apple is the macOS built-in translation engine (Translation.framework): nothing to
 	// configure, cannot be removed.
@@ -458,8 +456,9 @@ var engineSchemas = map[string]EngineSchema{
 		Fields:  nil,
 	},
 	// vision is the macOS built-in OCR engine (Vision.framework): nothing to configure,
-	// cannot be removed. Its OCR params (language correction / timeout) are declared here so
-	// the frontend renders them in schema order, shared with tesseract.
+	// cannot be removed. Its OCR params (language correction / retry) are declared here so
+	// the frontend renders them in schema order, shared with tesseract. It has no timeout
+	// field (issue #245): an OCR runs until it answers or the user stops it.
 	"vision": {
 		Kind:    KindOCR,
 		Builtin: true,
@@ -469,12 +468,6 @@ var engineSchemas = map[string]EngineSchema{
 				Widget:   WidgetOCRCorrect,
 				LabelKey: "settings.engineOcrCorrect",
 				HintKey:  "settings.engineOcrCorrectDesc",
-			},
-			{
-				Field:    "extra",
-				Widget:   WidgetOCRTimeout,
-				LabelKey: "settings.engineOcrTimeout",
-				HintKey:  "settings.engineOcrTimeoutDesc",
 			},
 			{
 				Field:    "extra",
@@ -685,7 +678,7 @@ var engineSchemas = map[string]EngineSchema{
 		// truth):
 		//   1) ocr_status  install-status probe card (with an editable custom binary-path endpoint)
 		//   2) ocr_langs   recognition-language multi-select (written to Extra.langs)
-		//   3) ocr_timeout OCR timeout (written to Extra.timeout_sec)
+		// There is no timeout field (issue #245): an OCR runs until it answers or the user stops it.
 		Fields: []EngineFieldSchema{
 			{
 				Field:          "endpoint",
@@ -700,12 +693,6 @@ var engineSchemas = map[string]EngineSchema{
 				Widget:   WidgetOCRLangs,
 				LabelKey: "settings.engineOcrLangs",
 				HintKey:  "settings.engineLangsHintTesseract",
-			},
-			{
-				Field:    "extra",
-				Widget:   WidgetOCRTimeout,
-				LabelKey: "settings.engineOcrTimeout",
-				HintKey:  "settings.engineOcrTimeoutDesc",
 			},
 		},
 	},
@@ -737,15 +724,18 @@ func GetEngineSchema(name string) EngineSchema {
 // All OCR engines (vision / tesseract) share the same Extra(JSON) structure so the JSON
 // changes in one place.
 //   - langs:      language codes, e.g. "chi_sim+eng" ("+"-separated).
-//   - timeoutSec: OCR timeout in seconds; <=0 falls back to the default 60.
 //   - correct:    whether language correction is on; only meaningful for vision, ignored by
 //     tesseract. nil/true = on.
 //   - retryCount: Vision OCR failure-fallback retry count (only meaningful for vision,
 //     ignored by tesseract). This is the "extra retries" count, excluding the first attempt;
 //     <=0 (or missing field) falls back to the default 2. Explicit 0 disables retries.
+//
+// It has no timeout (issue #245, ADR-0001, following #109's llmExtra): an OCR runs until it
+// answers or the user stops it. A timeout_sec key that older versions stored or seeded in an engine
+// row is neither read nor migrated; decoding simply skips it, so such a row still parses to its
+// other settings and imposes nothing.
 type ocrExtra struct {
 	Langs      string `json:"langs"`        // Language codes ("+"-separated); missing falls back to the default
-	TimeoutSec int    `json:"timeout_sec"`  // OCR timeout in seconds; <=0 uses the default 60
 	Correct    *bool  `json:"correct_text"` // Language correction (nil/true = on), vision only
 	RetryCount *int   `json:"retry_count"`  // Vision OCR failure-fallback "extra retries" (excluding the first); nil = default 2, explicit 0 = off
 }
@@ -757,22 +747,18 @@ var DefaultOCRLangs = map[string]string{
 	"tesseract": "chi_sim+eng",
 }
 
-// DefaultOCRTimeoutSec is the default OCR timeout in seconds.
-const DefaultOCRTimeoutSec = 60
-
 // DefaultOCRRetryCount is the default Vision OCR failure-fallback retry count.
 const DefaultOCRRetryCount = 2
 
 // parseOCRExtra parses an OCR engine's Extra(JSON) uniformly. Shared by both engines to keep
 // the extra format consistent.
 // Backward compatible: when Extra is a plain string language code (not JSON), the whole
-// string becomes the langs fallback and the timeout falls back to the default.
-// timeoutSec/correct may be explicitly overridden by the request req (handled in each
+// string becomes the langs fallback.
+// correct / retry may be explicitly overridden by the request req (handled in each
 // Recognize).
 func parseOCRExtra(engineName, extra string) ocrExtra {
 	out := ocrExtra{
-		Langs:      DefaultOCRLangs[engineName],
-		TimeoutSec: DefaultOCRTimeoutSec,
+		Langs: DefaultOCRLangs[engineName],
 	}
 	if extra == "" {
 		return out
@@ -782,9 +768,6 @@ func parseOCRExtra(engineName, extra string) ocrExtra {
 	if err := json.Unmarshal([]byte(extra), &je); err == nil {
 		if je.Langs != "" {
 			out.Langs = je.Langs
-		}
-		if je.TimeoutSec > 0 {
-			out.TimeoutSec = je.TimeoutSec
 		}
 		if je.Correct != nil {
 			out.Correct = je.Correct

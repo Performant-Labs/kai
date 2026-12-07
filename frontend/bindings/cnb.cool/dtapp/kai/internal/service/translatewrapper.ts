@@ -27,8 +27,10 @@ export function BackTranslate(req: model$0.TranslateRequest): $CancellablePromis
 }
 
 /**
- * CancelTranslate cancels the running translation request requestID (issue #109), or only its
- * engine when engine is not empty; the other engines keep running. It reports whether it found
+ * CancelTranslate cancels the running request requestID (issue #109), or only its engine when
+ * engine is not empty; the other engines keep running. A request is any request of the registry:
+ * a translation, a screenshot run (its OCR included), a context retranslation, a back-translation
+ * or a grammar correction (issue #245). It reports whether it found
  * something still running, and returns false, without any error, for an unknown or finished
  * request or engine.
  */
@@ -49,7 +51,9 @@ export function CommitAutoHistory(requestID: string): $CancellablePromise<number
  * CorrectSource corrects the grammar and word choice of text that just arrived, when the "correct
  * grammar and wording" setting is on and Apple's on-device model can run (issue #208). Every way
  * text arrives asks through this one call, right before PlanSourceSwitch, and translates the answer's
- * text; the answer never persists or teaches anything.
+ * text; the answer never persists or teaches anything. It is a request named by req.RequestID
+ * (issue #245): CancelTranslate(requestID, "") stops it, and a stopped one answers cancelled, which
+ * means "do not translate".
  */
 export function CorrectSource(req: model$0.CorrectionRequest): $CancellablePromise<model$0.Correction> {
     return $Call.ByID(2205934651, req);

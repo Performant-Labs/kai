@@ -60,6 +60,7 @@ export const en: Dict = {
     translatedFromDetected: 'Translated from auto-detected {lang}',
     sourceSwitched: 'Source switched to {from}, target is now {to}.',
     correctSource: 'Correct grammar and wording',
+    correcting: 'Correcting grammar and wording…',
     correctSourceHint:
       "Before translating, fix the grammar and word choice of the text, and replace mixed-in foreign words, with Apple's on-device model. The text never leaves your Mac.",
     correctUnavailable:
@@ -312,8 +313,6 @@ export const en: Dict = {
     engineOcrCorrect: 'Language correction',
     engineOcrCorrectDesc:
       'On (default) = more accurate; Off = faster and less prone to occasional hangs',
-    engineOcrTimeout: 'OCR timeout (seconds)',
-    engineOcrTimeoutDesc: 'Max wait per OCR; a timeout returns failure',
     engineOcrRetry: 'OCR retry count',
     engineOcrRetryDesc:
       'Extra retries when OCR is instantly rejected (CRImageReaderError), excluding the first try; macOS Vision only, default 2. Set 0 to disable retry (first try only)',

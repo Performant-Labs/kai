@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run K wireframe: Stop for screenshot OCR (#232) and grammar correction (#232, #129)</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #222; background: #fafafa; max-width: 1180px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 32px; border-bottom: 2px solid #999; padding-bottom: 4px; }
+  h3 { font-size: 14px; margin: 18px 0 6px; }
+  .note { color: #555; font-size: 12px; margin: 4px 0; }
+  .flow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+  .step { flex: 1 1 340px; min-width: 340px; max-width: 560px; }
+  .cap { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .win { border: 1px solid #888; background: #fff; position: relative; }
+  .shot { display: flex; min-height: 230px; }
+  .shot .left { flex: 1; border-right: 1px solid #ccc; display: flex; align-items: center; justify-content: center; padding: 8px; }
+  .img { width: 90%; height: 120px; border: 1px dashed #888; background: #eee; font-size: 11px; color: #666; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .shot .right { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+  .tool { display: flex; justify-content: flex-end; gap: 6px; font-size: 11px; }
+  .center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #666; text-align: center; }
+  .spin { width: 22px; height: 22px; border: 2px solid #ccc; border-top-color: #1a56c4; border-radius: 50%; }
+  .btn { white-space: nowrap; border: 1px solid #888; border-radius: 4px; padding: 1px 8px; font-size: 11px; background: #fff; display: inline-block; }
+  .btn.sm { font-size: 11px; } .btn.lg { font-size: 12px; padding: 3px 10px; }
+  .btn.dis { color: #aaa; border-color: #ccc; }
+  .btn.pri { background: #1a56c4; border-color: #1a56c4; color: #fff; }
+  .btn.pri.dis { background: #9db6e6; border-color: #9db6e6; color: #fff; }
+  .btn.new { border: 2px solid #c0392b; font-weight: 700; }
+  .new-tag { color: #c0392b; font-weight: 700; font-size: 10px; }
+  .card { border: 1px solid #ccc; border-radius: 6px; padding: 6px 8px; background: #f7f7f7; }
+  .orig { border-radius: 6px; padding: 6px 8px; background: #f2f2f2; font-size: 12px; }
+  .lbl { font-size: 11px; color: #666; font-weight: 600; }
+  .toast { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.78); color: #fff; font-size: 11px; padding: 3px 10px; border-radius: 6px; }
+  .tw { display: flex; flex-direction: column; padding-bottom: 34px; }
+  .tw .panes { display: flex; gap: 8px; padding: 8px; min-height: 190px; }
+  .pane { flex: 1; border: 1px solid #bbb; border-radius: 6px; display: flex; flex-direction: column; }
+  .ph { border-bottom: 1px solid #ccc; padding: 4px 8px; font-size: 11px; font-weight: 600; color: #555; }
+  .pb { padding: 8px; font-size: 12px; flex: 1; }
+  .pf { border-top: 1px solid #ccc; padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; font-size: 11px; }
+  .pf .r { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .muted { color: #777; }
+  .toolbar { padding: 6px 10px; border-bottom: 1px solid #ccc; font-size: 11px; display: flex; gap: 14px; align-items: center; }
+  .ok { background: #dff3df; border: 1px solid #5a5; padding: 4px 8px; font-size: 12px; margin-top: 6px; }
+  .bad { background: #fde0e0; border: 1px solid #c55; padding: 4px 8px; font-size: 12px; margin-top: 6px; }
+  .key { border: 1px solid #888; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; font-size: 11px; background: #fff; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; background: #fff; margin-top: 6px; }
+  td, th { border: 1px solid #bbb; padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  code { background: #eee; padding: 0 3px; }
+</style>
+</head>
+<body>
+<h1>Run K (#245): Stop for screenshot OCR, grammar correction, and no fixed time limit</h1>
+<p class="note">
+  Low-fi. Structure, controls and per-state copy only; no final visuals. Two existing windows change:
+  the <b>screenshot window</b> (<code>ScreenshotWindow.svelte</code>) and the <b>translate window</b> (<code>TranslateWindow.svelte</code>).
+  Everything is built from controls that already exist: the ghost <code>&#10005; Cancel</code> button (<code>u-btn--ghost</code>, same markup as the translate window's footer Cancel and the screenshot window's per-engine Cancel),
+  the bottom-centre toast, the spinner block and the muted status text. No new icon geometry: the glyph is the Unicode <code>&#10005;</code> already used there.
+  <span class="new-tag">Red outline / NEW</span> marks what this run adds. Strings that are new are listed in section D; every other string is an existing i18n key.
+</p>
+
+<!-- ====================== A. SCREENSHOT WINDOW ====================== -->
+<h2>A. Screenshot window: Stop while it recognizes text (OCR)</h2>
+<p class="note">
+  When it appears: the window opens as soon as the region is chosen (the backend pushes the image, text still empty) and the right pane shows the spinner until OCR returns.
+  Today nothing can end that wait. The request id comes with that first push, the same way it does for the translate step (<code>requestId</code>, issue #109).
+  Stop calls the cancel entry point with that id (<code>CancelTranslate(requestId, '')</code> if the registry fits). The backend ends the OCR work itself (the request's context), not just the late result.
+</p>
+
+<h3>A1. Recognizing (OCR running): Stop shown</h3>
+<div class="flow">
+  <div class="step">
+    <div class="cap">First capture of the session, or any capture</div>
+    <div class="win">
+      <div class="shot">
+        <div class="left"><div class="img">captured region<br>(new image, already shown)</div></div>
+        <div class="right">
+          <div class="tool"><span class="btn sm">&#128204; Pin</span><span class="btn sm">Re-screenshot</span></div>
+          <div class="center">
+            <div class="spin"></div>
+            <div>Recognizing text&hellip;</div>
+            <div><span class="btn lg new">&#10005; Cancel</span> <span class="new-tag">NEW</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <b>Cancel</b> (<code>translate.cancel</code>, ghost button, <code>u-no-drag</code>), under the spinner text, always enabled while OCR runs.
+      <span class="key">Esc</span> does the same (no modifier, not during an IME composition). Esc does nothing when nothing is running.
+      The label stays plain "Cancel", as in the translate window, so one word means stop everywhere.
+    </div>
+  </div>
+  <div class="step">
+    <div class="cap">What "Recognizing" means for the window</div>
+    <table>
+      <tr><th>Phase</th><th>Right pane</th><th>Stop control</th></tr>
+      <tr><td>Region chosen, OCR running</td><td>spinner + "Recognizing text&hellip;"</td><td>&#10005; Cancel (NEW) + Esc</td></tr>
+      <tr><td>OCR done, engines translating</td><td>original text + pending cards</td><td>existing: per-engine &#10005; Cancel and "&#10005; Cancel all" + Esc (Esc = Cancel all, NEW)</td></tr>
+      <tr><td>OCR failed</td><td>"Recognition failed" + reason + retry hint</td><td>none (nothing running)</td></tr>
+      <tr><td>Idle, result showing</td><td>result</td><td>none; Esc does nothing</td></tr>
+    </table>
+  </div>
+</div>
+
+<h3>A2. After Stop: the previous result stays</h3>
+<div class="flow">
+  <div class="step">
+    <div class="cap">There was an earlier result in this window: it comes back</div>
+    <div class="win">
+      <div class="shot">
+        <div class="left"><div class="img">previous region image<br>(restored)</div></div>
+        <div class="right">
+          <div class="tool"><span class="btn sm">&#128204; Pin</span><span class="btn sm">Re-screenshot</span></div>
+          <div class="lbl">Original</div>
+          <div class="orig">Previous source text&hellip;</div>
+          <div class="lbl">Result</div>
+          <div class="card"><b style="color:#1a56c4">DeepL</b><br>Previous translation&hellip;</div>
+        </div>
+      </div>
+      <div class="toast">Cancelled</div>
+    </div>
+    <div class="note">Toast <code>translate.cancelled</code> ("Cancelled"), 1.5 s, same one the translate window shows. Nothing is written to History. The new capture's image is dropped with the run.</div>
+  </div>
+  <div class="step">
+    <div class="cap">No earlier result (first capture of the window): cancelled state</div>
+    <div class="win">
+      <div class="shot">
+        <div class="left"><div class="img">captured region<br>(kept, so the user sees what was cancelled)</div></div>
+        <div class="right">
+          <div class="tool"><span class="btn sm">&#128204; Pin</span><span class="btn sm">Re-screenshot</span></div>
+          <div class="center">
+            <div style="font-size:15px;color:#222;font-weight:600">Cancelled</div>
+            <div style="font-size:11px">Please retry the screenshot translation</div>
+          </div>
+        </div>
+      </div>
+      <div class="toast">Cancelled</div>
+    </div>
+    <div class="note">Reuses <code>screenshot.cancelled</code> ("Cancelled") and <code>screenshot.retryHint</code>. Not styled or worded as an error: no "Recognition failed" (ADR-0001: a cancel is never a failure). The spinner stops. "Re-screenshot" is the way forward.</div>
+  </div>
+</div>
+
+<h3>A3. Capture (choosing the region)</h3>
+<div class="win" style="padding:10px;max-width:760px">
+  <div style="font-size:12px">
+    No Kai window exists yet while the user drags out the region: the screenshot window is only summoned after the region is chosen.
+    So there is <b>no new Stop control to draw</b> for capture. The native region picker already ends on its own Esc, and a cancelled pick shows nothing (as today).
+    What changes is behind it: the capture work gets a request id and a cancellable context with <b>no 30 s limit</b>, so the same backend cancel entry point ends it
+    (for example a second hotkey press or a closed run), and a cancelled capture writes no History row and logs <code>cancelled</code>. This is a backend change with no visible screen.
+  </div>
+</div>
+
+<h3>A4. Esc while the screenshot window is translating (second phase)</h3>
+<div class="note">Same as the existing "&#10005; Cancel all": every engine still pending is cancelled and reports its cancelled placeholder card, results already in stay, and the toast "Cancelled" shows. NEW: Esc triggers it.</div>
+
+<!-- ====================== B. TRANSLATE WINDOW ====================== -->
+<h2>B. Translate window: Stop while grammar correction runs</h2>
+<p class="note">
+  When it appears: "Correct grammar and wording" is on and the model is working (<code>correcting</code> is true). Today the Translate button reads "Translating" and is disabled, and nothing else is offered.
+  The correction runs before the translation, so it is its own request with its own id (issued before it blocks). Stop calls the cancel entry point with that id.
+</p>
+
+<h3>B1. Correcting: Stop shown (new)</h3>
+<div class="flow">
+  <div class="step" style="max-width:640px;flex-basis:600px">
+    <div class="cap">Source pane footer, correcting</div>
+    <div class="win tw">
+      <div class="toolbar"><span>&#9745; Correct grammar and wording</span><span class="muted">&#9744; Show a back-translation</span></div>
+      <div class="panes">
+        <div class="pane">
+          <div class="ph">Source</div>
+          <div class="pb">teh quick brown fox jump over the lazy dogs</div>
+          <div class="pf">
+            <span><span class="btn">Clear</span> <span class="btn">&#8630;</span> <span class="btn">&#8631;</span> <span class="muted">44 &middot; 9</span></span>
+            <span class="r">
+              <span class="muted new-tag" style="color:#c0392b;font-weight:600">Correcting grammar and wording&hellip; <b>NEW</b></span>
+              <span class="btn">&#10697;</span>
+              <span class="btn lg new">&#10005; Cancel</span>
+              <span class="btn lg pri dis">Translating</span>
+            </span>
+          </div>
+        </div>
+        <div class="pane">
+          <div class="ph">Result</div>
+          <div class="pb muted">(previous result stays as it was, or the empty-state text)</div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <b>&#10005; Cancel</b> is the request-level Stop that already shows while a translation runs (<code>translate.cancel</code>, left of Translate): its condition widens from "awaiting" to "awaiting <i>or</i> correcting".
+      <span class="key">Esc</span> does the same, through the same <code>stopRequest</code> path. Translate stays disabled with its existing "Translating" label.
+      The muted status line is NEW so the user can tell what is being cancelled (no engine has started yet, so there are no status dots to say it). The source text is not editable-locked (unchanged from today).
+    </div>
+  </div>
+</div>
+
+<h3>B2. After Stop: source stays as typed, nothing translates</h3>
+<div class="flow">
+  <div class="step" style="max-width:640px;flex-basis:600px">
+    <div class="win tw">
+      <div class="toolbar"><span>&#9745; Correct grammar and wording</span><span class="muted">&#9744; Show a back-translation</span></div>
+      <div class="panes">
+        <div class="pane">
+          <div class="ph">Source</div>
+          <div class="pb">teh quick brown fox jump over the lazy dogs</div>
+          <div class="pf">
+            <span><span class="btn">Clear</span> <span class="btn">&#8630;</span> <span class="btn">&#8631;</span> <span class="muted">44 &middot; 9</span></span>
+            <span class="r"><span class="btn">&#10697;</span><span class="btn lg pri">Translate &#8984;&#9166;</span></span>
+          </div>
+        </div>
+        <div class="pane">
+          <div class="ph">Result</div>
+          <div class="pb muted">(unchanged: whatever it showed before the correction began)</div>
+        </div>
+      </div>
+      <div class="toast">Cancelled</div>
+    </div>
+    <div class="note">
+      Toast "Cancelled" (<code>translate.cancelled</code>). The source text is exactly what the user typed; no correction is kept (no "corrected" note), so a later Translate sends the original.
+      The flow does <b>not</b> go on to translate: no engine request is opened, so no History row and no engine dots change. Cancel and the status line are gone; Translate is enabled again. Not an error and not a failure message.
+    </div>
+  </div>
+</div>
+
+<h3>B3. Correction states (the empty / one / many / error of this control)</h3>
+<table>
+  <tr><th>State</th><th>Copy / control</th><th>Stop</th></tr>
+  <tr><td>Correction off, or model unavailable</td><td>checkbox as today (unavailable: disabled + tooltip reason)</td><td>none; nothing runs</td></tr>
+  <tr><td>Correcting (typed text, Translate pressed)</td><td>status "Correcting grammar and wording&hellip;", Translate "Translating" disabled</td><td>&#10005; Cancel + Esc (NEW)</td></tr>
+  <tr><td>Correcting (hotkey fill / auto-translate arrival)</td><td>same footer; the text is the arrival's</td><td>&#10005; Cancel + Esc; Stop ends the arrival's whole flow (no translate)</td></tr>
+  <tr><td>Correction finished, translating</td><td>existing loading pane + per-engine and request-level Cancel</td><td>existing Stop (request-level Cancel ends the engines)</td></tr>
+  <tr><td>Correction cancelled</td><td>toast "Cancelled"; source as typed; previous result kept</td><td>gone</td></tr>
+  <tr><td>Correction failed (not a cancel)</td><td>unchanged: the flow goes on with the text as it came</td><td>gone</td></tr>
+</table>
+
+<!-- ====================== C. BEHIND THE SCREEN ====================== -->
+<h2>C. Behind the screens (no new UI, recorded so U and T read the same target)</h2>
+<table>
+  <tr><th>Path</th><th>Today</th><th>Target (ADR-0001)</th></tr>
+  <tr><td>Screenshot capture, OCR</td><td>30 s timeout on the flow; OCR waits <code>TimeoutSec</code> or 60 s +10 s; no cancel</td><td>No Go-side deadline when <code>TimeoutSec</code> is unset; a user-set <code>TimeoutSec</code> stays; cancel by request id ends the engine work</td></tr>
+  <tr><td>Grammar correction</td><td>30 s <code>defaultCorrectTimeout</code>; no cancel</td><td>No deadline; cancelled by request id</td></tr>
+  <tr><td>History</td><td>-</td><td>A cancelled capture, OCR or correction writes no row</td></tr>
+  <tr><td>Activity log</td><td>-</td><td>Line says <code>cancelled</code> at the level a cancelled text translation uses</td></tr>
+</table>
+
+<h2>D. Strings</h2>
+<table>
+  <tr><th>Where</th><th>Key</th><th>Text</th><th></th></tr>
+  <tr><td>Screenshot Stop, translate Stop</td><td><code>translate.cancel</code></td><td>Cancel</td><td>existing</td></tr>
+  <tr><td>Toast (both windows)</td><td><code>translate.cancelled</code></td><td>Cancelled</td><td>existing</td></tr>
+  <tr><td>Screenshot cancelled pane</td><td><code>screenshot.cancelled</code>, <code>screenshot.retryHint</code></td><td>Cancelled / Please retry the screenshot translation</td><td>existing</td></tr>
+  <tr><td>Correcting status line</td><td><code>translate.correcting</code></td><td>Correcting grammar and wording&hellip;</td><td><b>NEW</b> (en-US and zh-CN; zh-CN text F's, to match the sibling strings)</td></tr>
+</table>
+
+<h2>E. Decisions for the approver</h2>
+<ol class="note" style="font-size:13px">
+  <li><b>Previous result after a cancelled OCR (A2).</b> The new capture's image replaces the window's result as soon as the run starts. To honour "keeps the previous result", the window keeps the prior result and puts it back on Stop; with no prior result it shows the cancelled pane. The alternative (always the cancelled pane) leaves the user with nothing from earlier.</li>
+  <li><b>Esc while the screenshot window translates (A4).</b> Esc cancels the whole run (Cancel all) in that phase too, so one key stops "whatever this window is doing". The translate step's Cancel and Cancel all are unchanged.</li>
+  <li><b>No Stop for the native region picker (A3).</b> No Kai window exists then; the picker's own Esc is the stop. The backend still gets the id and no timer.</li>
+  <li><b>New status line "Correcting grammar and wording&hellip;" (B1)</b> so Cancel has a named subject. If you want no new string, drop the line; Cancel alone still works.</li>
+</ol>
+</body>
+</html>

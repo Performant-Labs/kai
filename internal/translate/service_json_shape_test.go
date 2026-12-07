@@ -80,8 +80,10 @@ func TestServiceHasNoTranslationDeadlineOrTimeoutCopy(t *testing.T) {
 	if strings.Contains(s, "timeout := 30 * time.Second") {
 		t.Error("translateWithEngine still builds a 30 s deadline")
 	}
-	if n := strings.Count(s, "WithTimeout"); n != 3 {
-		t.Errorf("service.go has %d WithTimeout calls, want exactly 3 (region capture, OCR, history write)", n)
+	// #245 removed the region-capture and OCR deadlines (ADR-0001); the 5 s history write is
+	// infrastructure and the only one left.
+	if n := strings.Count(s, "WithTimeout"); n != 1 {
+		t.Errorf("service.go has %d WithTimeout calls, want exactly 1 (history write)", n)
 	}
 	if strings.Contains(s, "err.translate_timeout") {
 		t.Error("service.go still references err.translate_timeout")

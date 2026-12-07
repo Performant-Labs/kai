@@ -81,7 +81,9 @@ describe('translate window request lifecycle (criteria 12, 14)', () => {
   // before it ends the wait, so the id's local name is F's. The behaviour is pinned in mountedStop.test.ts.
   it('the request-level Cancel cancels the whole request through the backend and only shows while the request is open', () => {
     expect(translateWindow).toMatch(/CancelTranslate\(\w+, ''\)/);
-    expect(translateWindow).toMatch(/\{#if awaiting\}[\s\S]{0,600}t\('translate\.cancel'\)/);
+    // Issue #245 widens it to the correction too (`awaiting || correcting`); mountedCorrectionStop.test.ts
+    // pins that behaviour.
+    expect(translateWindow).toMatch(/\{#if awaiting( \|\| correcting)?\}[\s\S]{0,600}t\('translate\.cancel'\)/);
   });
   it('the active engine placeholder carries a per-engine Cancel', () => {
     expect(translateWindow).toMatch(/CancelTranslate\(requestId, (activeEngine|[A-Za-z.]*[eE]ngine[A-Za-z.]*)\)/);
@@ -155,6 +157,25 @@ describe('LLM timeout setting removed (criterion 3)', () => {
   });
 });
 
+// Issue #245 (Amendment 1, ADR-0001): the stored or seeded OCR timeout_sec is not a user choice, so
+// the OCR timeout field goes from Settings > Engines (both OCR engines' schemas lose the ocr_timeout
+// widget in Go, internal/engine/ocr_timeout_removed_test.go) and its two strings go with it.
+describe('OCR timeout setting removed (#245)', () => {
+  it('EnginesTab has no ocr_timeout widget and no ocrTimeoutSec state', () => {
+    expect(enginesTab).not.toContain('ocr_timeout');
+    expect(enginesTab).not.toContain('ocrTimeoutSec');
+  });
+  it('the catalogs drop both OCR timeout strings', () => {
+    const flat = (o: unknown, p = ''): string[] =>
+      o && typeof o === 'object'
+        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
+        : [p];
+    for (const cat of [en, zh]) {
+      expect(flat(cat).filter((k) => /engineOcrTimeout/.test(k))).toEqual([]);
+    }
+  });
+});
+
 describe('i18n copy for the new surface (criterion 17)', () => {
   const get = (o: unknown, path: string): unknown =>
     path.split('.').reduce<unknown>((a, k) => (a as Record<string, unknown> | undefined)?.[k], o);
@@ -167,6 +188,8 @@ describe('i18n copy for the new surface (criterion 17)', () => {
     'translate.part',
     'translate.engineCancelled',
     'screenshot.cancelled',
+    // Issue #245 (wireframe B1): the status line beside the correction's Cancel.
+    'translate.correcting',
   ];
   it.each(keys)('%s exists, non-empty, in en-US and zh-CN', (k) => {
     for (const cat of [en, zh]) {
