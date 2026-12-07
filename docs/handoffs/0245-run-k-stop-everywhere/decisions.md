@@ -15,3 +15,9 @@
 - **Assumed:** The wireframe is the target although handoff-D's approval line is still the unfilled placeholder. If O or the operator amends A4 to drop the toast, the finding closes with no code change.
 - **Hedged:** The screenshot window cannot capture or run OCR in a server build, so its states were driven with stubbed `kai:screenshot:ocr` pushes (marked "stubbed result" in handoff-U); the window's `CancelTranslate` calls were real, but the backend had no such request. The picker Esc, real Vision/Tesseract stop and the hotkey correction entry are hand checks for the 0.7.1 smoke matrix.
 - **Evidence:** The grammar Stop ran against the host's real Apple on-device model: `CancelTranslate` carried the `CorrectSource` request id, the server log shows `outcome=cancelled` and `reason=correction_cancelled`, History has 0 rows, the source stayed as typed, and no `TranslateMulti` followed. 360px layouts fit; no console errors.
+
+## Phase 6 rework round 2 (Implement) - F - 2026-12-07
+- **Decided:** Fixed U's finding 1 in production code, not by asking for a wireframe amendment. `cancelAll()` in `ScreenshotWindow.svelte` now shows the existing `translate.cancelled` toast after it cancels the run. Esc calls `cancelAll()`, so the "Cancel all" button and Esc still behave the same, and both match wireframe A4.
+- **Assumed:** Adding the toast to the existing "Cancel all" button is in scope, because U named it as the preferred fix ("ideally Cancel all too") and A4 calls Esc "Same as the existing Cancel all ... and the toast shows". The per-engine Cancel is left without a toast, because A4 covers only the whole run.
+- **Hedged:** No authored test asserts the toast on this path; the existing A4 test checks only `CancelTranslate('srv-2', '')`. T may want to add a toast assertion in Phase 7.
+- **Evidence:** `bash scripts/test-unit.sh` exits 0 (frontend 999/999), and prettier is clean on the changed file.

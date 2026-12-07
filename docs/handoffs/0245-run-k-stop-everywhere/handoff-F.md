@@ -4,6 +4,9 @@
 **Branch:** issue-0245-stop-everywhere
 **Issue:** #245 (stories #232, #129; epic #243; ADR-0001 #163)
 
+## Rework round 2 (U finding 1, wireframe A4)
+U's only finding: in the screenshot window, Esc while engines are pending cancelled the run like "Cancel all" but showed no "Cancelled" toast, and wireframe A4 says the toast shows. I took U's preferred fix. `cancelAll()` in `frontend/src/components/ScreenshotWindow.svelte` now shows the existing `translate.cancelled` toast after its `CancelTranslate(requestId, '')` call. It still does nothing when no run is live. The Esc path calls `cancelAll()`, so the fix covers both the "Cancel all" button and Esc, and they stay identical. There is no new key, control or binding. The per-engine "Cancel" (`cancelEngine`) is unchanged and shows no toast, because A4 and the brief cover only the whole run.
+
 ## What was done
 
 Go engine layer (`internal/engine`):
@@ -37,6 +40,7 @@ Frontend:
 - `frontend/src/components/ScreenshotWindow.svelte`:
   - While OCR runs (`ocrRunning`), a "✕ Cancel" shows under "Recognizing text…". `stopOcr()` calls `CancelTranslate(requestId, '')`, marks the run abandoned, and restores `previousResult`, the snapshot taken when the run's first push arrived. With no snapshot, it shows the cancelled pane (`screenshot.cancelled` and `screenshot.retryHint`, not styled as an error). The `translate.cancelled` toast shows either way.
   - Esc: stops OCR while OCR runs; while engines are pending it acts as Cancel all; otherwise it does nothing.
+  - Round 2: `cancelAll()` (the "Cancel all" button and Esc while engines are pending) shows the `translate.cancelled` toast, per wireframe A4.
 - `frontend/src/components/TranslateWindow.svelte`:
   - The `correct:` hook names each call with `newRequestID()` (`correctRequestId`). An answer for a stale id becomes the cancelled answer (A's warn 8).
   - `stopRequest` and the Esc guard widen to `awaiting || correcting`, and the new `stopCorrection()` cancels by id. The Cancel button shows `{#if awaiting || correcting}`, with the new status line `translate.correcting` (`data-testid="correcting-status"`).
@@ -78,10 +82,16 @@ Docs:
 - Dependency direction is unchanged.
 
 ## Deviations from spec / wireframe
-- Wireframe A4 says the "Cancelled" toast shows on Esc in the translating phase. Esc there calls the existing `cancelAll()` exactly ("Same as the existing ✕ Cancel all"), which shows no toast today. I kept Cancel all's behaviour unchanged rather than add a toast to an existing control.
+- None remaining for wireframe A4. Round 1 had listed the missing "Cancelled" toast on Esc in the translating phase as a deviation. Round 2 adds it to `cancelAll()`, so the toast now also shows on the existing "Cancel all" button. That is a small visible change to an existing control, and it matches A4's "the toast 'Cancelled' shows".
 - The wireframe's section C items on capture getting a request id and a user-set `TimeoutSec` staying are superseded by Amendment 1, which I followed.
 
 ## Tier 1 self-check (incl. tests now GREEN)
+Round 2 (after the `cancelAll()` toast change), under the run's build env and process guard:
+- `bash scripts/test-unit.sh`: `EXIT=0`. 632 Go `ok` lines; frontend `Test Files 91 passed (91)`, `Tests 999 passed (999)`; the release-script tests `PASS`.
+- `prettier --check src/components/ScreenshotWindow.svelte`: "All matched files use Prettier code style!"
+- `svelte-check` still does not start: its TypeScript 7 check throws "TypeScript 7 support currently requires both TypeScript 7 and TypeScript 6 installed" before it reads any project file. That is the toolchain, not this change.
+
+Round 1:
 All commands ran under the run's build env and process guard.
 - `pkg/swiftbridge/scripts/build.sh`: OK, with no warnings after one fix. `nm` shows `_kai_ocr_token`, `_kai_ocr_cancel`, `_kai_correct_token` and `_kai_correct_cancel`.
 - Builds:

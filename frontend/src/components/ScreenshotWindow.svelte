@@ -212,7 +212,8 @@
   }
 
   // The Cancel controls only ask the backend to stop; each cancelled engine then reports a
-  // cancelled placeholder card through the usual push.
+  // cancelled placeholder card through the usual push. Cancel all (its button and Esc) also shows
+  // the "Cancelled" toast, as the translate window's Cancel does (issue #245, wireframe A4).
   function reportCancelFailure(e: unknown) {
     console.error(t('log.screenshotCancelFailed'), e);
   }
@@ -220,7 +221,9 @@
     if (requestId) CancelTranslate(requestId, engine).catch(reportCancelFailure);
   }
   function cancelAll() {
-    if (requestId) CancelTranslate(requestId, '').catch(reportCancelFailure);
+    if (!requestId) return;
+    CancelTranslate(requestId, '').catch(reportCancelFailure);
+    showToast(t('translate.cancelled'));
   }
   // Stops the run's text recognition (issue #245): the backend cancels the run by its id, which
   // ends the OCR engine's own work, and the run's late pushes are ignored. The result shown before
