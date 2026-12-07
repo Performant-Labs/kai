@@ -32,3 +32,10 @@
 - **Assumed:** A browser dispatches the second click of a double-click with `detail >= 2` even when the layout shifted between presses. Taken from the walkthrough's description, not re-observed here; U checks it live.
 - **Hedged:** One edge case is left open. A double-click's first press lands outside every row and its second press lands in a row. A stale flag could then skip one Use, but it never causes a wrong delete. svelte-check cannot run in this toolchain.
 - **Evidence:** `bash scripts/test-unit.sh` exit 0, 988/988 frontend tests (RED was 8 failed); `docs/handoffs/0244-run-j-ui-fixes/evidence.md`.
+
+## Phase 7 (Test, GREEN) - T - 2026-12-06
+- **Decided:** GREEN is valid and there is no blocking Tier 2 issue. `bash scripts/test-unit.sh` exits 0; frontend 89 files / 988 tests, matching F. Verdict PASS.
+- **Decided:** Reverting the two production files to pre-F makes exactly the 8 RED tests fail again, so the tests pin behavior. I restored F's files; the worktree diff is clean.
+- **Assumed:** The browser sends the second click with `detail >= 2` after a layout shift (F's assumption too); the headless jsdom tests send it by construction. U confirms it live.
+- **Hedged:** `svelte-check` still cannot run (TypeScript 7 needs `--tsgo`), so type safety rests on vitest's compile and reading the diff.
+- **Evidence:** handoff-T-green.md; the five evidence.md excerpts re-read against source lines.
