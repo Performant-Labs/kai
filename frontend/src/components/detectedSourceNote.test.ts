@@ -1,93 +1,85 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #161 (T, RED), frontend half. (Issue #200 later reversed "never changes" for a pinned source:
-// see autoSourceSwitch.test.ts; what stays is that the Auto entry is a constant label and this note is
-// display only.) The source dropdown never changes: its Auto entry always
-// reads the constant translate.sourceAuto ("Detected"), and #11's relabeling helper is deleted.
-// What the engine actually translated from is shown instead by a persistent, muted note in the
-// result pane, rendered from the backend-decided activeResult.detected_from whenever it is
-// non-empty and the result is not an identity result. The frontend compares nothing itself, and
-// the note never teaches the variant store, never persists the pair, never toasts and never
-// assigns a select. The repo has no Svelte render harness (#28), so the markup and wiring are
-// pinned from the component source, as identityResult.test.ts / swapWindow.test.ts do.
+// Issue #161, frontend half. (Issue #200 later reversed "never changes" for a pinned source: see
+// autoSourceSwitch.test.ts; what stays is that the Auto entry is a constant label and this note is
+// display only.) The source dropdown's Auto entry always reads the constant translate.sourceAuto
+// ("Detected"), and #11's relabeling helper is deleted. What the engine actually translated from is
+// shown instead by a persistent, muted note in the result pane, rendered from the backend-decided
+// activeResult.detected_from whenever it is non-empty and the result is not an identity result. The
+// frontend compares nothing itself, and the note never teaches the variant store, never persists
+// the pair, never toasts and never assigns a select. Issue #139: the REAL window is mounted with
+// only the Wails boundary faked (testing/wailsHarness.ts); the retirement sweeps stay source checks.
+// The General tab's lang.auto is in settings/generalTabSourceSwitch.test.ts.
 
-const read = (f: string) => readFileSync(resolve(__dirname, f), 'utf8');
-const win = read('TranslateWindow.svelte');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-// A top-level function's text, from `function name(` to the next top-level function.
-function fnBody(name: string): string {
-  const start = win.indexOf(`function ${name}(`);
-  expect(start, `${name} not found`).toBeGreaterThan(-1);
-  const ends = [
-    win.indexOf('\n  function ', start + 1),
-    win.indexOf('\n  async function ', start + 1),
-    win.indexOf('\n  const ', start + 1),
-    win.indexOf('\n  let ', start + 1),
-    win.indexOf('\n  //', start + 1),
-  ].filter((i) => i > -1);
-  return win.slice(start, ends.length ? Math.min(...ends) : undefined);
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import { langName } from '../i18n';
+import {
+  advance,
+  click,
+  fill,
+  land,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
+let target: HTMLElement;
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const toSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
+const optionText = (value: string) =>
+  fromSel().querySelector(`option[value="${value}"]`)?.textContent?.trim() ?? null;
+const note = () => target.querySelector('[data-testid="detected-from-note"]') as HTMLElement | null;
+const resultArea = () => target.querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+const SENTENCE = (code: string) =>
+  en.translate.translatedFromDetected.replace('{lang}', langName(code));
+
+beforeEach(() => autoTranslateOn.set(false));
+
+async function start(config: Record<string, unknown> = {}) {
+  wails.config = { ...wails.config, ...config };
+  target = await mountComponent(TranslateWindow);
 }
-
-// The {#if <cond>} ... {/if} block whose condition reads detected_from.
-function noteBlock(): { cond: string; body: string; at: number } {
-  const m = /\{#if ([^}]*\bdetected_from\b[^}]*)\}([\s\S]*?)\{\/if\}/.exec(win);
-  return m ? { cond: m[1], body: m[2], at: m.index } : { cond: '', body: '', at: -1 };
-}
-
-const TEACH_OR_TOAST = [
-  'learnLangVariant',
-  'LearnLangVariant',
-  'learnFromSelection',
-  'persistLangs',
-  'onLangPicked',
-  'showToast',
-  'default_from',
-];
 
 describe('source dropdown: the Auto entry is a constant label', () => {
-  it('fromOptionLabel maps Auto to translate.sourceAuto and anything else to langName, whatever the result state', () => {
-    const body = fnBody('fromOptionLabel');
-    // Evaluate the real function with stubs. It must be a pure function of its argument: a
-    // reference to result state (detectedFrom, activeResult, fromLang) is a ReferenceError here.
-    const js = body.replace(
-      /function fromOptionLabel\(\s*(\w+)\s*:\s*string\s*\)\s*:\s*string/,
-      'function fromOptionLabel($1)',
-    );
-    const make = new Function('TRANSLATE_LANG', 't', 'langName', `${js}\nreturn fromOptionLabel;`);
-    const fromOptionLabel = make(
-      { Auto: 'auto' },
-      (k: string) => `T(${k})`,
-      (c: string) => `N(${c})`,
-    ) as (v: string) => string;
-    expect(fromOptionLabel('auto')).toBe('T(translate.sourceAuto)');
-    expect(fromOptionLabel('es-MX')).toBe('N(es-MX)');
-    expect(fromOptionLabel('en')).toBe('N(en)');
+  it('Auto reads translate.sourceAuto and every other entry its language name', async () => {
+    await start({ default_from: 'auto' });
+    expect(optionText('auto')).toBe(en.translate.sourceAuto);
+    expect(optionText('es')).toBe(langName('es'));
+    expect(optionText('en')).toBe(langName('en'));
   });
 
-  it('fromOptionLabel reads no detection state and no suffix key', () => {
-    const body = fnBody('fromOptionLabel');
-    for (const s of [
-      'detectedFrom',
-      'activeResult',
-      'detected_from',
-      'fromLang',
-      "'translate.detected'",
-      "'lang.auto'",
-    ]) {
-      expect(body, s).not.toContain(s);
-    }
-  });
-
-  it('the source select still renders every option through fromOptionLabel', () => {
-    expect(win).toMatch(/<option value=\{l\.value\}>\{fromOptionLabel\(l\.value\)\}<\/option>/);
-  });
-
-  it('the shared lang.auto key keeps serving the interface-language setting', () => {
-    expect(read('settings/GeneralTab.svelte')).toContain("t('lang.auto')");
+  it('a result that detected a language does not relabel it', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es', detected_from: 'es' });
+    expect(optionText('auto')).toBe(en.translate.sourceAuto);
+    expect(fromSel().value).toBe('auto');
   });
 });
 
@@ -107,11 +99,13 @@ describe('the relabeling helper is deleted', () => {
     return out;
   }
 
+  // Source: retirement guard; a render cannot see that a deleted module is gone.
   it('the module and its test are gone', () => {
     expect(existsSync(resolve(__dirname, '../utils/', `${retired[0]}.ts`))).toBe(false);
     expect(existsSync(resolve(__dirname, '../utils/', `${retired[0]}.test.ts`))).toBe(false);
   });
 
+  // Source: retirement guard; a render cannot see that a deleted name is absent from every file.
   it('no source under frontend/src names it (imports and the three precedent comments included)', () => {
     const self = resolve(__dirname, 'detectedSourceNote.test.ts');
     const hits: string[] = [];
@@ -123,101 +117,89 @@ describe('the relabeling helper is deleted', () => {
     expect(hits).toEqual([]);
   });
 
+  // Source: retirement guard; a render shows what is rendered, not that a retired key is never used.
   it('the superseded toast/relabel keys are not used', () => {
+    const win = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
     for (const k of ['translate.detected', 'translate.sourceCorrected', 'translate.autoDetected']) {
       expect(win, k).not.toContain(`'${k}'`);
     }
   });
 });
 
-describe('the existing detectedFrom still feeds the swap (unchanged)', () => {
-  it('detectedFrom is still derived from the active result From', () => {
-    expect(win).toMatch(
-      /const detectedFrom = \$derived\(String\(activeResult\?\.from \?\? ''\)\);/,
-    );
-  });
-
-  it('swapPair still passes detectedFrom to swapLanguages', () => {
-    const m = win.match(/const swapPair = \$derived\([\s\S]*?\n {2}\);/);
-    expect(m, 'swapPair derivation not found').not.toBeNull();
-    expect(m![0]).toMatch(/swapLanguages\(\{[\s\S]*\bdetectedFrom,/);
-    expect(m![0]).not.toContain('detected_from');
+describe('the swap reads the result From, not the note (unchanged)', () => {
+  it('an Auto source swaps in the language the result reports as its From', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    // The note's field names another language than the result's From: the swap takes the From.
+    await land('apple', 'Hello', { from: 'es', detected_from: 'en' });
+    await click(target.querySelector(`button[aria-label="${en.translate.swap}"]`));
+    expect([fromSel().value, toSel().value]).toEqual(['en', 'es']);
   });
 });
 
 describe('result-pane note: translated from the auto-detected language', () => {
-  it('exists, gated on detected_from and not identity', () => {
-    const { cond } = noteBlock();
-    expect(cond, 'no {#if …detected_from…} block').not.toBe('');
-    expect(cond).toMatch(/activeResult\??\.detected_from/);
-    expect(cond).toMatch(/!\s*activeResult\??\.identity/);
+  it('shows when the result carries detected_from, and not for an identity result or without it', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es', detected_from: 'es' });
+    expect(note()).not.toBeNull();
+    await fill('Hola');
+    await land('apple', 'Hola', { from: 'es', to: 'es', detected_from: 'es', identity: true });
+    expect(note()).toBeNull();
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es' });
+    expect(note()).toBeNull();
   });
 
-  it('makes no frontend comparison and applies no length floor', () => {
-    const { cond } = noteBlock();
-    expect(cond, 'no {#if …detected_from…} block').not.toBe('');
-    for (const s of [
-      'fromLang',
-      'toLang',
-      'detectedFrom',
-      'TRANSLATE_LANG',
-      '.length',
-      '.text',
-      '===',
-      '!==',
-    ]) {
-      expect(cond, s).not.toContain(s);
-    }
+  it('makes no frontend comparison and applies no length floor: the backend decides', async () => {
+    // The pinned source and the detected language are the same, and the text is two letters.
+    await start({ default_from: 'es' });
+    await fill('Ho');
+    await land('apple', 'Hi', { detected_from: 'es' });
+    expect(note()?.textContent?.trim()).toBe(SENTENCE('es'));
   });
 
-  it('renders the localized sentence naming the language, muted and small, with a test id', () => {
-    const { body } = noteBlock();
-    expect(body).toMatch(/data-testid="detected-from-note"/);
-    expect(body).toMatch(
-      /t\(\s*'translate\.translatedFromDetected'\s*,\s*\{\s*lang:\s*langName\(\s*activeResult\??\.detected_from\s*\)\s*,?\s*\}\s*\)/,
-    );
-    const cls = body.match(/class="([^"]*)"/);
-    expect(cls, 'note element has no class').not.toBeNull();
+  it('renders the localized sentence naming the language, muted and small', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es-MX', detected_from: 'es-MX' });
+    expect(note()!.textContent?.trim()).toBe(SENTENCE('es-MX'));
     for (const c of ['u-muted', 'px-4', 'text-2xs', 'first:pt-4']) {
-      expect(cls![1].split(/\s+/), c).toContain(c);
+      expect(note()!.classList.contains(c), c).toBe(true);
     }
   });
 
-  it('sits first in the result pane note stack, outside and before the result textarea', () => {
-    const branch = win.indexOf("pane === 'result' && activeResult");
-    const { at } = noteBlock();
-    expect(branch).toBeGreaterThan(-1);
-    expect(at).toBeGreaterThan(branch);
-    const phonetic = win.indexOf('{#if activeResult.phonetic}', branch);
-    const textarea = win.indexOf('<textarea', branch);
-    expect(phonetic).toBeGreaterThan(-1);
-    expect(at, 'note must come before the phonetic line (first in the stack)').toBeLessThan(
-      phonetic,
-    );
-    expect(at, 'note must come before the result textarea').toBeLessThan(textarea);
-    expect(win.match(/data-testid="detected-from-note"/g) ?? []).toHaveLength(1);
+  it('sits first in the result pane note stack, outside and before the result textarea, once', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es', detected_from: 'es', phonetic: 'ˈo.la' });
+    const stack = [...resultArea().parentElement!.children];
+    const phonetic = stack.find((e) => e.textContent?.trim() === 'ˈo.la')!;
+    expect(stack.indexOf(note()!)).toBeLessThan(stack.indexOf(phonetic));
+    expect(stack.indexOf(note()!)).toBeLessThan(stack.indexOf(resultArea()));
+    expect(target.querySelectorAll('[data-testid="detected-from-note"]')).toHaveLength(1);
   });
 
-  it('is display only: no teaching, persisting, toast or select assignment', () => {
-    const { body, cond } = noteBlock();
-    expect(cond, 'no {#if …detected_from…} block').not.toBe('');
-    for (const s of TEACH_OR_TOAST) {
-      expect(body + cond, s).not.toContain(s);
-    }
-    // Nowhere in the component does detected_from reach a teach/persist/toast call or a select.
-    for (const line of win.split('\n').filter((l) => l.includes('detected_from'))) {
-      for (const s of TEACH_OR_TOAST) expect(line, s).not.toContain(s);
-      expect(line).not.toMatch(/\b(fromLang|toLang)\s*=[^=]/);
-    }
-    for (const fn of ['onLangPicked', 'learnLangVariant', 'persistLangs', 'swap', 'copy']) {
-      expect(fnBody(fn), fn).not.toContain('detected_from');
-    }
+  it('is display only: no teaching, persisting, toast or select change', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    wails.saveConfig.mockClear();
+    await land('apple', 'Hello', { from: 'es', detected_from: 'es' });
+    await advance(2000);
+    expect(note()).not.toBeNull();
+    expect(wails.learn).not.toHaveBeenCalled();
+    expect(wails.saveConfig).not.toHaveBeenCalled();
+    expect(target.querySelector('.u-toast')).toBeNull();
+    expect([fromSel().value, toSel().value]).toEqual(['auto', 'en']);
   });
 
-  it('is never part of the copied or displayed result text', () => {
-    const m = win.match(/const activeDisplay = \$derived\([^\n]*\);/);
-    expect(m, 'activeDisplay derivation not found').not.toBeNull();
-    expect(m![0]).not.toContain('detected_from');
+  it('is never part of the copied or displayed result text', async () => {
+    await start({ default_from: 'auto' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es', detected_from: 'es' });
+    expect(resultArea().value).toBe('Hello');
+    await click(target.querySelector(`button[aria-label="${en.translate.copy}"]`));
+    expect(wails.setText).toHaveBeenCalledWith('Hello');
   });
 });
 
@@ -235,9 +217,13 @@ describe('i18n', () => {
     expect(zhT.translatedFromDetected).toBe('译自自动识别的{lang}');
   });
 
-  it('translate.detected is removed from both catalogs and the Dict type', () => {
+  it('translate.detected is removed from both catalogs', () => {
     expect('detected' in enT).toBe(false);
     expect('detected' in zhT).toBe(false);
+  });
+
+  // Source: retirement guard on a type; keys.ts is type-only and erased at run time.
+  it('translate.detected is removed from the Dict type', () => {
     expect(readFileSync(resolve(__dirname, '../i18n/keys.ts'), 'utf8')).not.toMatch(
       /^\s+detected:\s*string;/m,
     );

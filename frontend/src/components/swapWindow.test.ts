@@ -1,75 +1,127 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { en } from '../i18n/en-US.ts';
 
-// Issue #13: the translate window's swap is dialect-aware and reverse-translates. The repo has no
-// Svelte component-render harness (#28), so this pins the contract from the component source.
+// Issue #13: the translate window's swap is dialect-aware and reverse-translates. Issue #139: the
+// REAL window is mounted; only the Wails boundary is faked (testing/wailsHarness.ts). The pair
+// rules themselves are pinned in utils/swapLangs.test.ts; Undo after a swap in
+// mountedTextAreas.test.ts; the swap after an automatic switch in mountedSourceSwitch.test.ts.
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-function fnBody(name: string): string {
-  const start = src.indexOf(`function ${name}(`);
-  expect(start, `${name} not found`).toBeGreaterThan(-1);
-  const ends = [src.indexOf('\n  function ', start + 1), src.indexOf('\n  async function ', start + 1)].filter(
-    (i) => i > -1,
-  );
-  return src.slice(start, ends.length ? Math.min(...ends) : undefined);
-}
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import {
+  click,
+  fill,
+  land,
+  lastRequest,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
 
-function swapButton(): string {
-  for (const m of src.matchAll(/<button[\s\S]*?<\/button>/g)) {
-    if (m[0].includes('onclick={swap}')) return m[0];
-  }
-  return '';
+useWailsHarness();
+
+let target: HTMLElement;
+const swapBtn = () =>
+  target.querySelector(`button[aria-label="${en.translate.swap}"]`) as HTMLButtonElement;
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const toSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
+const source = () => target.querySelector('textarea') as HTMLTextAreaElement;
+
+beforeEach(() => autoTranslateOn.set(false));
+
+async function start(config: Record<string, unknown> = {}) {
+  wails.config = { ...wails.config, ...config };
+  target = await mountComponent(TranslateWindow);
 }
 
 describe('translate window swap', () => {
-  const swap = () => fnBody('swap');
-
-  it('imports and uses the swapLanguages helper', () => {
-    expect(src).toContain("from '../utils/swapLangs.ts'");
-    expect(swap()).toMatch(/swapLanguages\(|swapPair/);
+  it('exchanges the pair, moves the displayed result into the input and translates it back', async () => {
+    await start({ default_from: 'es', default_to: 'en' });
+    await fill('Hola');
+    await land('apple', 'Hello');
+    wails.translate.mockClear();
+    await click(swapBtn());
+    expect([fromSel().value, toSel().value]).toEqual(['en', 'es']);
+    expect(source().value).toBe('Hello');
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    expect(lastRequest()).toMatchObject({ text: 'Hello', from: 'en', to: 'es', trigger: 'swap' });
   });
 
-  it('no longer hardcodes Chinese as the auto fallback', () => {
-    expect(swap()).not.toContain('TRANSLATE_LANG.ZH');
+  it('an Auto source takes the language the engine detected, never a hard-coded Chinese fallback', async () => {
+    await start({ default_from: 'auto', default_to: 'en' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es' });
+    await click(swapBtn());
+    expect([fromSel().value, toSel().value]).toEqual(['en', 'es']);
   });
 
-  // Issue #211 (#170 section 11) loosens this on purpose: the swap's program step may carry the pair
-  // from before the swap as a third argument, so undo can restore the languages too.
-  it('moves the displayed result text into the input', () => {
-    expect(swap()).toMatch(/setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/);
+  it('persists the new pair and never teaches the variant store', async () => {
+    await start({ default_from: 'es', default_to: 'en' });
+    await fill('Hola');
+    await land('apple', 'Hello');
+    wails.saveConfig.mockClear();
+    await click(swapBtn());
+    expect(wails.saveConfig).toHaveBeenCalledTimes(1);
+    expect(wails.saveConfig.mock.calls[0][0]).toMatchObject({
+      default_from: 'en',
+      default_to: 'es',
+    });
+    expect(wails.learn).not.toHaveBeenCalled();
   });
 
-  it('triggers the reverse translation through the existing doTranslate', () => {
-    expect(swap()).toMatch(/doTranslate\(\)/);
+  it('with no text on screen the input stays as it is', async () => {
+    await start({ default_from: 'es', default_to: 'en' });
+    await click(swapBtn());
+    expect([fromSel().value, toSel().value]).toEqual(['en', 'es']);
+    expect(source().value).toBe('');
+    expect(wails.translate).not.toHaveBeenCalled();
   });
 
-  it('persists the new pair and never teaches', () => {
-    expect(swap()).toContain('persistLangs()');
-    expect(swap()).not.toContain('learnLangVariant');
-    expect(swap()).not.toContain('learnFromSelection');
+  it('the swap button is disabled when no swap is possible, keeping its label and title', async () => {
+    // Auto source and nothing detected yet: there is nothing to exchange.
+    await start({ default_from: 'auto', default_to: 'en' });
+    expect(swapBtn().disabled).toBe(true);
+    expect(swapBtn().getAttribute('title')).toBe(en.translate.swap);
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es' });
+    expect(swapBtn().disabled).toBe(false);
+    expect(swapBtn().getAttribute('aria-label')).toBe(en.translate.swap);
+    expect(swapBtn().getAttribute('title')).toBe(en.translate.swap);
   });
 
-  it('the swap button is disabled when no swap is possible, keeping label and title', () => {
-    const btn = swapButton();
-    expect(btn).not.toBe('');
-    expect(btn).toMatch(/disabled=\{/);
-    expect(btn).toMatch(/aria-label=\{t\('translate\.swap'\)\}/);
-    expect(btn).toMatch(/title=\{t\('translate\.swap'\)\}/);
+  it('a detected language the target list does not hold cannot be swapped in (#52)', async () => {
+    // 'fr' is detected, but the loaded language list has no 'fr'.
+    await start({ default_from: 'auto', default_to: 'en' });
+    await fill('Bonjour');
+    await land('apple', 'Hello', { from: 'fr' });
+    expect(swapBtn().disabled).toBe(true);
   });
 
-  it('moves the result into the input only when there is text on screen', () => {
-    expect(swap()).toMatch(
-      /if\s*\(\s*activeDisplay\s*!==\s*''\s*\)\s*setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/,
-    );
-  });
-
-  it('swapPair gates the detection on the loaded target list and engine capability (#52)', () => {
-    const m = src.match(/const swapPair = \$derived\([\s\S]*?\n {2}\);/);
-    expect(m, 'swapPair derivation not found').not.toBeNull();
-    expect(m![0]).toContain('targetLanguages');
-    expect(m![0]).toContain('isTargetDisabled');
-    expect(m![0]).not.toMatch(/isSelectable:\s*\(\w*\)\s*=>\s*true/);
+  it('a detected language no enabled engine can translate into cannot be swapped in (#52)', async () => {
+    // 'es' is in the language list, but neither engine can translate into it.
+    wails.engines = wails.engines.map((e) => ({ ...e, target_languages: ['en'] }) as typeof e);
+    await start({ default_from: 'auto', default_to: 'en' });
+    await fill('Hola');
+    await land('apple', 'Hello', { from: 'es' });
+    expect(swapBtn().disabled).toBe(true);
   });
 });

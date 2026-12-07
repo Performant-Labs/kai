@@ -1,41 +1,87 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #211 (Run A): the parts of the brief that only the source can show. The behaviour is pinned
-// by the mounted tests (mountedStop.test.ts, mountedTextAreas.test.ts,
-// mountedBackTranslationCopy.test.ts); this pins where it lives and the copy it needs:
+// Issue #211 (Run A): the parts of the brief the mounted tests (mountedStop.test.ts,
+// mountedTextAreas.test.ts, mountedBackTranslationCopy.test.ts) do not already pin:
 // - the window cites the ADR it follows as "ADR-0001 (#163)";
-// - Cmd+A and Esc are asked in the window's onWindowKeydown chain through their pure matchers;
+// - Esc and Cmd+A answer exactly their pure matchers' keys (isStopShortcut, isSelectAllShortcut):
+//   a modified Esc is not the Stop, a modified Cmd+A selects nothing (issue #139: run on the mounted
+//   window; the plain keys are pinned in mountedStop.test.ts and mountedTextAreas.test.ts);
 // - the new strings exist in both catalogs, with their placeholders.
-// Comments are blanked before a rule reads the script, so a comment cannot satisfy it.
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-const script = src.slice(0, src.indexOf('</script>'));
-const code = script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
 
-function fnBody(name: string): string {
-  const m = code.match(new RegExp(`\\n  (?:async )?function ${name}\\([^)]*\\)[^{]*\\{[\\s\\S]*?\\n  \\}`));
-  expect(m, `${name}() not found`).not.toBeNull();
-  return m![0];
-}
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
+
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import {
+  buttonLabelled,
+  fill,
+  flush,
+  keydown,
+  land,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
 
 describe('ADR-0001 (#163) is cited where the window follows it', () => {
+  // Source: a documentation contract. The citation is a comment, which no render can see.
   it('the translate window cites "ADR-0001 (#163)"', () => {
+    const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
     expect(src).toContain('ADR-0001 (#163)');
   });
 });
 
-describe('Cmd+A and Esc go in the window key chain, through their pure matchers (#132, #129)', () => {
-  it('onWindowKeydown asks isStopShortcut and isSelectAllShortcut, imported from utils', () => {
-    expect(code).toMatch(/import\s*\{[^}]*\bisStopShortcut\b[^}]*\}\s*from\s*'\.\.\/utils\/stopShortcut\.ts'/);
-    expect(code).toMatch(
-      /import\s*\{[^}]*\bisSelectAllShortcut\b[^}]*\}\s*from\s*'\.\.\/utils\/selectAllShortcut\.ts'/,
-    );
-    const chain = fnBody('onWindowKeydown');
-    expect(chain).toContain('isStopShortcut(');
-    expect(chain).toContain('isSelectAllShortcut(');
+describe('Esc and Cmd+A answer only their own keys (#129, #132)', () => {
+  it('Esc with a modifier is not the Stop: the request keeps running', async () => {
+    autoTranslateOn.set(false);
+    const target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    for (const mod of ['shiftKey', 'metaKey', 'ctrlKey', 'altKey'] as const) {
+      keydown({ key: 'Escape', [mod]: true });
+      await flush();
+    }
+    expect(wails.cancel).not.toHaveBeenCalled();
+    expect(buttonLabelled(target, en.translate.cancel)).not.toBeNull();
+    // The plain Esc is the Stop (mountedStop.test.ts): the control here is that it still is.
+    keydown({ key: 'Escape' });
+    await flush();
+    expect(wails.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cmd+A with another modifier selects nothing in the result field', async () => {
+    autoTranslateOn.set(false);
+    const target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    await land('apple', 'Hello there');
+    const result = target.querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+    result.setSelectionRange(2, 2);
+    const e = keydown({ key: 'a', metaKey: true, shiftKey: true }, result);
+    expect(e.defaultPrevented).toBe(false);
+    expect([result.selectionStart, result.selectionEnd]).toEqual([2, 2]);
+    const plain = keydown({ key: 'a', metaKey: true }, result);
+    expect(plain.defaultPrevented).toBe(true);
+    expect([result.selectionStart, result.selectionEnd]).toEqual([0, 'Hello there'.length]);
   });
 });
 

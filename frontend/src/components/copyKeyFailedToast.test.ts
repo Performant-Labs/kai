@@ -1,42 +1,79 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #175 item 5: a failed simulated copy (Go's TriggerInput copy-key branch captured
-// nothing) used to be silent on the frontend — the translate window still comes to the front,
-// but with no EventInputFill the input box keeps showing whatever text a previous session left
-// in it (issue #81's retained session), reading exactly like the old text being the new,
-// correct selection. The fix is EventCopyKeyFailed (Go) → a toast (frontend) so a failed
-// capture is visibly a failure. No Svelte render harness exists (#78, see
-// screenshotRecaptureTooltip.test.ts), so this reads the component source like the other
-// wiring-pin tests in this directory.
+// Issue #175 item 5: a failed simulated copy (Go's TriggerInput copy-key branch captured nothing)
+// used to be silent on the frontend: the translate window still comes to the front, but with no
+// EventInputFill the input box keeps showing whatever text a previous session left in it (issue
+// #81's retained session), reading exactly like the old text being the new, correct selection. The
+// fix is EventCopyKeyFailed (Go) -> a toast (frontend), so a failed capture is visibly a failure.
+// Issue #139: the REAL TranslateWindow is mounted; only the Wails boundary is faked
+// (testing/wailsHarness.ts).
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-describe('EventCopyKeyFailed wiring (issue #175 item 5)', () => {
-  it('is imported from the shared events module', () => {
-    expect(src).toMatch(/EventCopyKeyFailed/);
-    // Imported alongside the other event constants, not a local re-declaration.
-    expect(src).toMatch(/from\s+'\.\.\/utils\/events'/);
+import TranslateWindow from './TranslateWindow.svelte';
+import { EventCopyKeyFailed } from '../utils/events';
+import {
+  advance,
+  fire,
+  flush,
+  listeners,
+  mountComponent,
+  unmountAll,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
+const toast = (target: HTMLElement) =>
+  target.querySelector('.u-toast')?.textContent?.trim() ?? null;
+
+describe('EventCopyKeyFailed shows a toast in the translate window (issue #175 item 5)', () => {
+  it('the event named by the shared events module shows the copyKeyFailed toast, then it goes', async () => {
+    const target = await mountComponent(TranslateWindow);
+    expect(toast(target)).toBeNull();
+    fire(EventCopyKeyFailed, null);
+    await flush();
+    expect(toast(target)).toBe(en.translate.copyKeyFailed);
+    // A longer toast than "Copied": it stays readable for a few seconds, then goes.
+    await advance(3300);
+    expect(toast(target)).toBeNull();
   });
 
-  it('registers a listener that shows a toast with the copyKeyFailed copy', () => {
-    const m = src.match(/onEvent\(EventCopyKeyFailed,\s*\(\)\s*=>\s*\{[\s\S]*?\}\);/);
-    expect(m, 'no onEvent(EventCopyKeyFailed, ...) handler found').not.toBeNull();
-    expect(m![0]).toMatch(/showToast\(\s*t\('translate\.copyKeyFailed'\)/);
+  it('the old text stays in the source pane: the failure is the toast, nothing is translated', async () => {
+    localStorage.setItem(
+      'kai:translate:session',
+      JSON.stringify({ input: 'Texto viejo', results: {}, requestedTo: '', requested: false }),
+    );
+    const target = await mountComponent(TranslateWindow);
+    fire(EventCopyKeyFailed, null);
+    await flush();
+    expect((target.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Texto viejo');
+    expect(wails.translate).not.toHaveBeenCalled();
   });
 
-  it('unsubscribes the listener on cleanup, like every other onEvent subscription here', () => {
-    const offDecl = src.match(/const\s+(offCopyKeyFailed)\s*=\s*onEvent\(EventCopyKeyFailed/);
-    expect(offDecl, 'listener must be captured into an off* unsubscribe variable').not.toBeNull();
-    const name = offDecl![1];
-    // The cleanup block (`return () => { ... }`) inside onMount must call it, or the listener
-    // leaks/re-registers across (un)mounts.
-    const cleanup = src.match(/return\s*\(\)\s*=>\s*\{[\s\S]*?\};/);
-    expect(cleanup, 'no onMount cleanup block found').not.toBeNull();
-    expect(cleanup![0]).toContain(`${name}();`);
+  it('unsubscribes when the window goes, like every other subscription', async () => {
+    await mountComponent(TranslateWindow);
+    expect(listeners(EventCopyKeyFailed)).toBe(1);
+    unmountAll();
+    expect(listeners(EventCopyKeyFailed)).toBe(0);
   });
 });
 

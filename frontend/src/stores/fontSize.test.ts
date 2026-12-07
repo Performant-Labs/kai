@@ -205,6 +205,7 @@ describe('saveFontSize', () => {
 });
 
 describe('the wiring that makes it reach every window', () => {
+  // Source: entry-point wiring; each window's main.ts runs only in the built app, never in a render.
   it.each(['translate', 'settings', 'screenshot'])('the %s window starts the font size', (w) => {
     const src = readFileSync(join(root, 'windows', w, 'main.ts'), 'utf8');
     expect(src).toMatch(
@@ -213,6 +214,7 @@ describe('the wiring that makes it reach every window', () => {
     expect(src).toMatch(/^initFontSize\(\);/m);
   });
 
+  // Source: cross-file wiring (Go <-> TS); the Go constant is not reachable from vitest.
   it('the event name matches the Go side', () => {
     const go = readFileSync(resolve(root, '..', '..', 'internal', 'events', 'events.go'), 'utf8');
     expect(go).toContain(`EventFontSizeChanged = "${EventFontSizeChanged}"`);
@@ -222,6 +224,7 @@ describe('the wiring that makes it reach every window', () => {
 describe('app.css: text follows the scale, layout does not', () => {
   const css = readFileSync(join(root, 'app.css'), 'utf8');
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('never divides one length by another in calc() (typed division is not valid in every WebKit)', () => {
     // e.g. calc(1rem / 0.6875rem): the declaration is dropped where unsupported, so the line-height
     // silently falls back. A line-height ratio must be a plain number: calc(1 / 0.6875).
@@ -229,12 +232,14 @@ describe('app.css: text follows the scale, layout does not', () => {
     expect(bad).toEqual([]);
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('starts at the default scale, so the first paint matches a fresh install', () => {
     const m = css.match(/:root\s*\{[^}]*--kai-text-scale:\s*([0-9.]+)\s*;/);
     expect(m, 'no --kai-text-scale on :root').not.toBeNull();
     expect(Number(m![1])).toBeCloseTo(DEFAULT_FONT_SIZE / 100, 5);
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('every Tailwind text size the app uses is scaled', () => {
     for (const tok of ['xs', 'sm', 'base', 'lg', 'xl', '2xl', '2xs', '3xs']) {
       const m = css.match(new RegExp(`--text-${tok}:\\s*([^;]+);`));
@@ -243,6 +248,7 @@ describe('app.css: text follows the scale, layout does not', () => {
     }
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('the two smallest sizes never drop below 10px, so 80% stays readable', () => {
     for (const tok of ['2xs', '3xs']) {
       const m = css.match(new RegExp(`--text-${tok}:\\s*([^;]+);`));
@@ -252,16 +258,19 @@ describe('app.css: text follows the scale, layout does not', () => {
     expect(FONT_SIZE_STEPS[0] / 100).toBeGreaterThanOrEqual(0.8);
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('the text that inherits (no text-* class) is scaled too', () => {
     expect(css).toMatch(/body\s*\{[^}]*font-size:\s*calc\([^;]*var\(--kai-text-scale\)/);
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('no hand-written font-size in app.css ignores the scale', () => {
     const decls = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/font-size:[^;]+;/g) ?? [];
     expect(decls.length).toBeGreaterThan(5);
     for (const d of decls) expect(d, d).toContain('var(--kai-text-scale)');
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('a scaled font-size never sits beside a fixed-length line-height (wrapped lines would collide)', () => {
     const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
     const offenders: string[] = [];
@@ -280,18 +289,21 @@ describe('app.css: text follows the scale, layout does not', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('every --text-* token keeps a unitless (or scale-relative) line-height', () => {
     for (const m of css.matchAll(/--text-[\w]+--line-height:\s*([^;]+);/g)) {
       expect(m[1], m[0]).not.toMatch(/\d(rem|px|em)\b/);
     }
   });
 
+  // Source: a CSS value; jsdom neither applies app.css nor lays anything out.
   it('the root font size is left alone (rem spacing and widths must not scale)', () => {
     const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(code).not.toMatch(/(^|\})\s*html\s*\{[^}]*font-size/);
     expect(code).not.toMatch(/:root\s*\{[^}]*font-size/);
   });
 
+  // Source: a sweep of every component for fixed-pixel text; jsdom computes no font size.
   it('no component sizes text in fixed pixels', () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {

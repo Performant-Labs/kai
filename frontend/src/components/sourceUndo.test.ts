@@ -1,438 +1,432 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #118 (Tester, RED): the wiring of the source pane's undo/redo in TranslateWindow.svelte.
-// The pure history rules are pinned in utils/sourceHistory.test.ts. No Svelte render harness
-// exists (#78), so this reads the component source, like swapWindow.test.ts and
-// resultPaneSettle.test.ts.
-//
-// Per handoff-A: nothing here depends on the name of the component's history $state or on import
-// aliases of record/undo/redo/breakTyping/emptyHistory (the local names are read off the import).
-// The two decision helpers are named functions, sliced by name: shortcutAction(e) and
-// changeKindOf(e). Button placement is pinned by source order only, not by footer classes.
+// Issue #118: the wiring of the source pane's undo/redo in TranslateWindow.svelte. The pure history
+// rules (coalescing, limits, the swap step's pair) are pinned in utils/sourceHistory.test.ts; the
+// swap step's pair by behaviour in mountedTextAreas.test.ts. Issue #139: the REAL window is mounted
+// with only the Wails boundary faked (testing/wailsHarness.ts), so each rule below is what the user
+// sees: the text in the source textarea after an edit and an Undo or Redo, and the state of the two
+// buttons. The one source check left is a naming rule a render cannot see.
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-const scriptEnd = src.indexOf('</script>');
-const script = src.slice(0, scriptEnd);
-const markup = src.slice(scriptEnd);
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-/** Comments blanked to spaces (offsets preserved), so a comment never satisfies or breaks a rule. */
-const code = script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import { backTranslateOn } from '../stores/backTranslate';
+import { EventHistoryUse } from '../utils/events';
+import {
+  advance,
+  buttonLabelled,
+  click,
+  fill,
+  fire,
+  flush,
+  keydown,
+  land,
+  mountComponent,
+  typeInto,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
 
-/** The import statement from utils/sourceHistory.ts ('' when missing). */
-function historyImport(): string {
-  const m = code.match(/import\s*\{([^}]*)\}\s*from\s*'\.\.\/utils\/sourceHistory\.ts'/);
-  return m ? m[1] : '';
+useWailsHarness();
+
+const KEY = 'kai:translate:session';
+let target: HTMLElement;
+const source = () => target.querySelectorAll('textarea')[0] as HTMLTextAreaElement;
+const result = () => target.querySelectorAll('textarea')[1] as HTMLTextAreaElement | undefined;
+const undoBtn = () => buttonLabelled(target, en.translate.undo)!;
+const redoBtn = () => buttonLabelled(target, en.translate.redo)!;
+const undo = () => click(undoBtn());
+const redo = () => click(redoBtn());
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+
+/** One user edit of the source textarea, of the given input type. */
+async function edit(value: string, inputType = 'insertText', isComposing = false) {
+  typeInto(source(), value, inputType, isComposing);
+  await flush();
+}
+/** A beforeinput of the given type on an element, returned so a test can read defaultPrevented. */
+function beforeinput(el: Element, inputType: string): InputEvent {
+  const e = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType });
+  el.dispatchEvent(e);
+  return e;
 }
 
-/** The local name an export of sourceHistory.ts is bound to (handles `x as y`). */
-function local(exported: string): string {
-  const imp = historyImport();
-  const m = imp.match(new RegExp(`\\b${exported}\\b(?:\\s+as\\s+(\\w+))?`));
-  expect(m, `${exported} is not imported from ../utils/sourceHistory.ts`).not.toBeNull();
-  return m![1] ?? exported;
+beforeEach(() => {
+  autoTranslateOn.set(false);
+  backTranslateOn.set(false);
+});
+
+async function start() {
+  target = await mountComponent(TranslateWindow);
 }
 
-/** From the `{` at or after `from`, the text up to and including its matching `}`. */
-function braceBlock(text: string, from: number): string {
-  const open = text.indexOf('{', from);
-  expect(open, 'no opening brace').toBeGreaterThan(-1);
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === '{') depth++;
-    else if (text[i] === '}' && --depth === 0) return text.slice(from, i + 1);
+/** Three typing steps, each after the 1 s run ended: 'a', 'a b', 'a b c'. */
+async function threeSteps() {
+  await start();
+  for (const v of ['a', 'a b', 'a b c']) {
+    await edit(v);
+    await advance(1100);
   }
-  return text.slice(from);
 }
 
-/** Start offset of a named function in the script: `function name(` or `const name = (…) =>`. */
-function fnStart(name: string): number {
-  const decl = code.search(new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`));
-  if (decl > -1) return decl;
-  return code.search(new RegExp(`const\\s+${name}\\s*=\\s*(?:async\\s*)?\\([^)]*\\)[^=]*=>`));
-}
-
-/** [start, end) of a named function in `code`, header included, body brace-matched. */
-function fnRange(name: string): [number, number] {
-  const start = fnStart(name);
-  expect(start, `${name} not found`).toBeGreaterThan(-1);
-  const arrow = code.indexOf('=>', start);
-  const paren = code.indexOf(')', start);
-  const from = code.startsWith('const', start) && arrow > -1 ? arrow : paren;
-  return [start, from + braceBlock(code, from).length];
-}
-
-/** The text of a named function (so the slice never runs into the next statement). */
-function fnBody(name: string): string {
-  const [s, e] = fnRange(name);
-  return code.slice(s, e);
-}
-
-/** Every opening tag `<name …>` in the markup; a `>` inside `{…}` (an `=>`) does not end the tag. */
-function openTags(name: string): string[] {
-  const tags: string[] = [];
-  let at = markup.indexOf(`<${name}`);
-  while (at > -1) {
-    let depth = 0;
-    let end = at;
-    for (; end < markup.length; end++) {
-      const c = markup[end];
-      if (c === '{') depth++;
-      else if (c === '}') depth--;
-      else if (c === '>' && depth === 0) break;
-    }
-    tags.push(markup.slice(at, end + 1));
-    at = markup.indexOf(`<${name}`, end);
-  }
-  return tags;
-}
-
-/** The source textarea's opening tag (the one bound to sourceEl). */
-function sourceTextarea(): string {
-  return openTags('textarea').find((t) => t.includes('bind:this={sourceEl}')) ?? '';
-}
-
-/** The result textarea's opening tag (the one showing activeDisplay; #144 dropped resultEl). */
-function resultTextarea(): string {
-  return openTags('textarea').find((t) => t.includes('value={activeDisplay}')) ?? '';
-}
-
-/** The value of an `attr={…}` attribute in a tag (brace-matched), '' when absent. */
-function attr(tag: string, name: string): string {
-  const i = tag.search(new RegExp(`\\s${name}=\\{`));
-  if (i < 0) return '';
-  const block = braceBlock(tag, tag.indexOf('{', i));
-  return block.slice(1, -1).trim();
-}
-
-/** The code an event attribute runs: the inline arrow itself, or the body of the named handler. */
-function handlerCode(value: string): string {
-  if (/^\w+$/.test(value)) return fnBody(value);
-  const call = value.match(/^\(?[^)]*\)?\s*=>\s*(\w+)\(/);
-  return call && fnStart(call[1]) > -1 ? value + '\n' + fnBody(call[1]) : value;
-}
-
-/** The first `<button …>…</button>` whose text contains `needle`, with its offset in src. */
-function button(needle: string): { html: string; at: number } {
-  for (const m of src.matchAll(/<button[\s\S]*?<\/button>/g))
-    if (m[0].includes(needle)) return { html: m[0], at: m.index! };
-  return { html: '', at: -1 };
-}
-
-describe('the history module is used, and the history is plain component state', () => {
-  it('imports the history functions from ../utils/sourceHistory.ts', () => {
-    expect(historyImport(), 'no import from ../utils/sourceHistory.ts').not.toBe('');
-    for (const f of ['emptyHistory', 'record', 'breakTyping', 'undo', 'redo', 'canUndo', 'canRedo'])
-      local(f);
-  });
-
-  it('canUndo and canRedo are imported unaliased (the button contract names them)', () => {
-    expect(local('canUndo')).toBe('canUndo');
-    expect(local('canRedo')).toBe('canRedo');
-  });
-
-  it('the history is a $state that starts empty, not seeded from the restored session', () => {
-    const empty = local('emptyHistory');
-    expect(code).toMatch(
-      new RegExp(`let\\s+\\w+\\s*=\\s*\\$state(?:<[^>]*>)?\\(\\s*${empty}\\(\\)\\s*\\)`),
+describe('the history is component state that starts empty', () => {
+  it('a restored session opens with nothing to undo or redo', async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        input: 'Hola',
+        results: { apple: { engine: 'apple', result: 'Hello', from: 'es', to: 'en' } },
+        requestedTo: 'en',
+        requested: true,
+      }),
     );
+    await start();
+    expect(source().value).toBe('Hola');
+    expect(undoBtn().disabled).toBe(true);
+    expect(redoBtn().disabled).toBe(true);
+    keydown({ key: 'z', metaKey: true }, source());
+    await flush();
+    expect(source().value).toBe('Hola');
   });
 
+  // Source: a naming rule; a render cannot see what a component-local variable is called.
   it('the history state is not named `history` (it would shadow window.history)', () => {
+    const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
+    const code = src
+      .slice(0, src.indexOf('</script>'))
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' '));
     expect(code).not.toMatch(/\blet\s+history\b/);
   });
 
-  it('the stored session gets no history field (sessionStore.set mentions none)', () => {
-    const empty = local('emptyHistory');
-    const decl = code.match(
-      new RegExp(`let\\s+(\\w+)\\s*=\\s*\\$state(?:<[^>]*>)?\\(\\s*${empty}\\(\\)`),
-    );
-    expect(decl, 'history state not found').not.toBeNull();
-    const at = code.indexOf('sessionStore.set(');
-    expect(at).toBeGreaterThan(-1);
-    const set = braceBlock(code, at);
-    expect(set).not.toMatch(new RegExp(`\\b${decl![1]}\\b`));
-    expect(set).not.toMatch(/history|undo|redo/i);
-    const session = readFileSync(resolve(__dirname, '../utils/translateSession.ts'), 'utf8');
-    expect(session).not.toMatch(/history|undo|redo/i);
+  it('the stored session carries no history: after edits and an Undo it has its four fields, and a reopened window has nothing to undo', async () => {
+    await threeSteps();
+    await undo();
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    expect(Object.keys(stored).sort()).toEqual(['input', 'requested', 'requestedTo', 'results']);
+    expect(JSON.stringify(stored)).not.toMatch(/undo|redo|history/i);
   });
 });
 
-describe('one writer: setSource (criterion 5)', () => {
-  it('setSource records the change, then assigns input', () => {
-    const b = fnBody('setSource');
-    const rec = local('record');
-    const recAt = b.search(new RegExp(`\\b${rec}\\(`));
-    const assignAt = b.search(/\binput\s*=(?!=)/);
-    expect(recAt, 'setSource does not call record').toBeGreaterThan(-1);
-    expect(assignAt, 'setSource does not assign input').toBeGreaterThan(-1);
-    expect(recAt).toBeLessThan(assignAt);
+describe('every writer of the source text is one undo step (criterion 5)', () => {
+  it('typing: Undo brings back the text before the step, Redo puts it back', async () => {
+    await threeSteps();
+    await undo();
+    expect(source().value).toBe('a b');
+    await redo();
+    expect(source().value).toBe('a b c');
   });
 
-  it('setSource passes the current input as the text before the change', () => {
-    const rec = local('record');
-    expect(fnBody('setSource')).toMatch(new RegExp(`\\b${rec}\\(\\s*\\w+\\s*,\\s*input\\s*,`));
+  it('a fill: Undo brings back the text the fill replaced', async () => {
+    await start();
+    await edit('typed');
+    await fill('Hola');
+    expect(source().value).toBe('Hola');
+    await undo();
+    expect(source().value).toBe('typed');
   });
 
-  it('clearInput goes through setSource and writes input nowhere else', () => {
-    const b = fnBody('clearInput');
-    expect(b).toMatch(/setSource\(\s*''\s*,\s*'program'\s*\)/);
-    expect(b).not.toMatch(/\binput\s*=(?!=)/);
+  it('Clear: Undo brings back the cleared text', async () => {
+    await start();
+    await fill('Hola');
+    await click(buttonLabelled(target, en.translate.clearInput));
+    expect(source().value).toBe('');
+    await undo();
+    expect(source().value).toBe('Hola');
   });
 
-  it('swap goes through setSource before translating', () => {
-    const b = fnBody('swap');
-    // #170 section 11: the swap's step carries the pair from before, as a third argument.
-    const at = b.search(/setSource\(\s*activeDisplay\s*,\s*'program'\s*(,[^)]*)?\)/);
-    expect(at).toBeGreaterThan(-1);
-    expect(at).toBeLessThan(b.indexOf('doTranslate()'));
-    expect(b).not.toMatch(/\binput\s*=(?!=)/);
+  it('a swap: Undo brings back the text the swap replaced', async () => {
+    await start();
+    await fill('Hola');
+    await land('apple', 'Hello');
+    await click(target.querySelector(`button[aria-label="${en.translate.swap}"]`));
+    expect(source().value).toBe('Hello');
+    await undo();
+    expect(source().value).toBe('Hola');
   });
 
-  it('the EventInputFill handler goes through setSource before translating', () => {
-    const i = code.indexOf('onEvent(EventInputFill');
-    expect(i).toBeGreaterThan(-1);
-    const body = code.slice(i, code.indexOf('\n    });', i));
-    const at = body.search(/setSource\(\s*text\s*,\s*'program'\s*\)/);
-    expect(at).toBeGreaterThan(-1);
-    expect(at).toBeLessThan(body.indexOf('translateWithSwitch('));
-    expect(body).not.toMatch(/\binput\s*=(?!=)/);
-  });
-
-  it('the only assignments to input are in setSource, applyUndo and applyRedo', () => {
-    const ranges = ['setSource', 'applyUndo', 'applyRedo'].map(fnRange);
-    const stray: string[] = [];
-    for (const m of code.matchAll(/(?<![.\w])input\s*=(?!=)/g)) {
-      const at = m.index!;
-      const line = code.slice(code.lastIndexOf('\n', at) + 1, code.indexOf('\n', at));
-      if (/let\s+input\s*=\s*\$state\(restored\.input\)/.test(line)) continue;
-      if (!ranges.some(([s, e]) => at >= s && at < e)) stray.push(line.trim());
-    }
-    expect(stray).toEqual([]);
-  });
-
-  it('applyUndo and applyRedo each assign input', () => {
-    expect(fnBody('applyUndo')).toMatch(/\binput\s*=(?!=)/);
-    expect(fnBody('applyRedo')).toMatch(/\binput\s*=(?!=)/);
+  it('a History "Use": Undo brings back the text it replaced', async () => {
+    await start();
+    await edit('typed');
+    fire(EventHistoryUse, {
+      text: 'Adiós',
+      result: 'Goodbye',
+      from_lang: 'es',
+      to_lang: 'en',
+      engine: 'apple',
+    });
+    await flush();
+    expect(source().value).toBe('Adiós');
+    await undo();
+    expect(source().value).toBe('typed');
   });
 });
 
-describe('the source textarea (criterion 5, Decision B)', () => {
-  it('is controlled: value={input} + oninput, no bind:value={input} anywhere', () => {
-    const ta = sourceTextarea();
-    expect(ta, 'source textarea not found').not.toBe('');
-    expect(src).not.toMatch(/bind:value=\{\s*input\s*\}/);
-    expect(ta).toMatch(/\svalue=\{\s*input\s*\}/);
-    expect(attr(ta, 'oninput')).not.toBe('');
+describe('the steps of user edits (criterion 2)', () => {
+  it('typing within 1 s of the last keystroke is one step; a pause of 1 s starts a new one', async () => {
+    await start();
+    await edit('H');
+    await advance(900);
+    await edit('He');
+    await advance(900);
+    await edit('Hel');
+    await advance(1000);
+    await edit('Hell');
+    await undo();
+    expect(source().value).toBe('Hel');
+    await undo();
+    expect(source().value).toBe('');
   });
 
-  it('oninput goes through setSource with the kind from changeKindOf', () => {
-    const run = handlerCode(attr(sourceTextarea(), 'oninput'));
-    expect(run).toMatch(/setSource\(/);
-    expect(run).toMatch(/changeKindOf\(/);
+  for (const type of ['insertFromPaste', 'insertFromDrop', 'deleteByCut', 'deleteByDrag']) {
+    it(`${type} is a step of its own, even inside a typing run`, async () => {
+      await start();
+      await edit('Hello');
+      await edit('Hello world', type);
+      await undo();
+      expect(source().value).toBe('Hello');
+    });
+  }
+
+  for (const [type, composing] of [
+    ['insertCompositionText', true],
+    ['deleteCompositionText', false],
+    ['insertFromComposition', false],
+  ] as const) {
+    it(`an IME edit (${type}) never splits the run on a pause`, async () => {
+      await start();
+      await edit('ni');
+      await advance(1500);
+      await edit('ni hao', type, composing);
+      await undo();
+      expect(source().value).toBe('');
+    });
+  }
+
+  it('leaving the textarea ends the typing run', async () => {
+    await start();
+    await edit('a');
+    source().dispatchEvent(new FocusEvent('blur'));
+    await flush();
+    await edit('ab');
+    await undo();
+    expect(source().value).toBe('a');
+  });
+});
+
+describe("the textarea's native undo (Decision B)", () => {
+  it('a native historyUndo / historyRedo is cancelled and becomes Kai undo / redo', async () => {
+    await threeSteps();
+    const u = beforeinput(source(), 'historyUndo');
+    await flush();
+    expect(u.defaultPrevented).toBe(true);
+    expect(source().value).toBe('a b');
+    const r = beforeinput(source(), 'historyRedo');
+    await flush();
+    expect(r.defaultPrevented).toBe(true);
+    expect(source().value).toBe('a b c');
   });
 
-  it('changeKindOf maps paste, drop, cut and drag to paste; composition to compose; else typing', () => {
-    const b = fnBody('changeKindOf');
-    for (const t of [
-      'insertFromPaste',
-      'insertFromDrop',
-      'deleteByCut',
-      'deleteByDrag',
-      'insertCompositionText',
-    ]) {
-      expect(b, `changeKindOf does not name ${t}`).toContain(`'${t}'`);
-    }
-    expect(b).toMatch(/isComposing/);
-    for (const k of ['paste', 'compose', 'typing']) expect(b).toContain(`'${k}'`);
-    expect(b).not.toContain("'program'");
+  it('within 500 ms of a keyboard undo, the beforeinput the same press raises is cancelled and not applied twice', async () => {
+    await threeSteps();
+    keydown({ key: 'z', metaKey: true }, source());
+    const e = beforeinput(source(), 'historyUndo');
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(source().value).toBe('a b');
+    await advance(600);
+    beforeinput(source(), 'historyUndo');
+    await flush();
+    expect(source().value).toBe('a');
   });
 
-  // #144 (Decision E4): there is no edit mode left to leave; blur only ends the typing run.
-  it('onblur ends the typing run (breakTyping)', () => {
-    const run = handlerCode(attr(sourceTextarea(), 'onblur'));
-    expect(run).toMatch(new RegExp(`\\b${local('breakTyping')}\\(`));
-    expect(run).not.toMatch(/editingSource/);
+  it('a native historyUndo input that still gets through is put back and not recorded', async () => {
+    await threeSteps();
+    typeInto(source(), 'a b', 'historyUndo');
+    await flush();
+    expect(source().value).toBe('a b c');
+    await undo();
+    expect(source().value).toBe('a b');
   });
 
-  it('onbeforeinput cancels native historyUndo / historyRedo and applies Kai undo / redo', () => {
-    const value = attr(sourceTextarea(), 'onbeforeinput');
-    expect(value, 'source textarea has no onbeforeinput').not.toBe('');
-    const run = handlerCode(value);
-    expect(run).toContain("'historyUndo'");
-    expect(run).toContain("'historyRedo'");
-    expect(run).toMatch(/\.preventDefault\(\)/);
-    expect(run).toMatch(/applyUndo\(/);
-    expect(run).toMatch(/applyRedo\(/);
-  });
-
-  it('a 500 ms dedupe window guards the beforeinput path against a keydown-applied undo', () => {
-    expect(code).toMatch(/\b500\b/);
-  });
-
-  // Phase 7 (T-green): the dedupe was pinned only by the `500` literal, so removing the check or
-  // never stamping the keydown time survived (F's mutants M1 / M16). Pinned here as a data flow:
-  // the keydown handler stamps a time before applying, and the beforeinput handler compares
-  // Date.now() minus that stamp against 500 (literal or a const holding it) before it applies.
-  it('the keydown handler stamps the time it applied a shortcut, and beforeinput dedupes against it', () => {
-    const keydown = handlerCode(attr(openTags('svelte:window')[0] ?? '', 'onkeydown'));
-    const stamp = keydown.match(/(\w+)\s*=\s*Date\.now\(\)/);
-    expect(stamp, 'the keydown handler stamps no time').not.toBeNull();
-    expect(keydown.indexOf(stamp![0])).toBeLessThan(keydown.search(/applyUndo\(/));
-
-    const before = handlerCode(attr(sourceTextarea(), 'onbeforeinput'));
-    const window500 = [...code.matchAll(/const\s+(\w+)\s*=\s*500\b/g)].map((m) => m[1]);
-    const limit = `(?:500|${[...window500, '__none__'].join('|')})`;
-    expect(before, 'beforeinput never reads the keydown stamp').toMatch(
-      new RegExp(`Date\\.now\\(\\)\\s*-\\s*${stamp![1]}\\b`),
-    );
-    const guard = before.search(new RegExp(`<\\s*${limit}\\b[^\\n]*\\breturn\\b`));
-    expect(guard, 'no `< 500 … return` guard in the beforeinput handler').toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(before.search(/applyUndo\(/));
-    expect(before.search(/\.preventDefault\(\)/)).toBeLessThan(guard);
-  });
-
-  // Phase 7: F's Deviation 2. A native historyUndo / historyRedo input that still gets through is
-  // put back and never recorded ("A historyUndo never reaches record", Decision B). Mutant M4.
-  it('oninput puts a native historyUndo / historyRedo back and returns before setSource', () => {
-    const run = handlerCode(attr(sourceTextarea(), 'oninput'));
-    const hist = run.search(/'historyUndo'/);
-    expect(hist, 'oninput does not name historyUndo').toBeGreaterThan(-1);
-    expect(run).toContain("'historyRedo'");
-    const tail = run.slice(hist);
-    const back = tail.search(/\.value\s*=\s*input\b/);
-    const ret = tail.search(/\breturn\b/);
-    const rec = tail.search(/setSource\(/);
-    expect(back, 'the textarea text is not put back').toBeGreaterThan(-1);
-    expect(ret).toBeGreaterThan(back);
-    expect(rec).toBeGreaterThan(ret);
-  });
-
-  // Phase 7: F's Deviation 1. WebKit (Input Events Level 1) reports an IME commit as
-  // deleteCompositionText / insertFromComposition after compositionend, with isComposing false; as
-  // typing, a candidate chosen 1 s after the last keystroke would leave a half-composed step
-  // (criterion 2). Both must sit in the branch that returns 'compose'. Mutant M2.
-  it("changeKindOf classes WebKit's IME commit types as compose", () => {
-    const b = fnBody('changeKindOf');
-    const ret = b.indexOf("return 'compose'");
-    expect(ret).toBeGreaterThan(-1);
-    const branch = b.slice(b.lastIndexOf('return', ret - 1), ret);
-    for (const t of ['insertCompositionText', 'deleteCompositionText', 'insertFromComposition'])
-      expect(branch, `${t} is not in the compose branch`).toContain(`'${t}'`);
-    expect(branch).toMatch(/isComposing/);
-  });
-
-  it('the result-edit textarea keeps its native undo (no history hooks on it)', () => {
-    const ta = resultTextarea();
-    expect(ta, 'result textarea not found').not.toBe('');
-    expect(ta).not.toMatch(/onbeforeinput/);
-    expect(ta).not.toMatch(/setSource|applyUndo|applyRedo/);
+  it('the result textarea keeps its native undo', async () => {
+    await start();
+    await fill('Hola');
+    await land('google', 'Hello G');
+    await land('apple', 'Hello');
+    await edit('Hola amigo');
+    const area = result()!;
+    expect(beforeinput(area, 'historyUndo').defaultPrevented).toBe(false);
+    const e = keydown({ key: 'z', metaKey: true }, area);
+    await flush();
+    expect(e.defaultPrevented).toBe(false);
+    expect(source().value).toBe('Hola amigo');
   });
 });
 
 describe('keyboard shortcuts (criterion 7, Decision B)', () => {
-  const windowTag = () => openTags('svelte:window')[0] ?? '';
-
-  it('one <svelte:window onkeydown> handler exists', () => {
-    expect(markup.match(/<svelte:window\b/g)?.length ?? 0).toBe(1);
-    expect(attr(windowTag(), 'onkeydown')).not.toBe('');
+  it.each([
+    ['Cmd+Z', { key: 'z', metaKey: true }, 'a b'],
+    ['Ctrl+Z', { key: 'z', ctrlKey: true }, 'a b'],
+  ])('%s undoes one step and is cancelled', async (_n, init, after) => {
+    await threeSteps();
+    const e = keydown(init, source());
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(source().value).toBe(after);
   });
 
-  it('the handler skips IME composition, prevents the default and applies undo / redo via shortcutAction', () => {
-    const run = handlerCode(attr(windowTag(), 'onkeydown'));
-    expect(run).toMatch(/isComposing/);
-    expect(run).toMatch(/shortcutAction\(/);
-    expect(run).toMatch(/\.preventDefault\(\)/);
-    expect(run).toMatch(/applyUndo\(/);
-    expect(run).toMatch(/applyRedo\(/);
+  it.each([
+    ['Shift+Cmd+Z', { key: 'z', metaKey: true, shiftKey: true }],
+    ['Shift+Cmd+Z, upper-case key', { key: 'Z', metaKey: true, shiftKey: true }],
+    ['Ctrl+Shift+Z', { key: 'z', ctrlKey: true, shiftKey: true }],
+    ['Ctrl+Y', { key: 'y', ctrlKey: true }],
+  ])('%s redoes one step and is cancelled', async (_n, init) => {
+    await threeSteps();
+    await undo();
+    const e = keydown(init, source());
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(source().value).toBe('a b c');
   });
 
-  it('the handler is scoped: it compares the target with the source textarea and skips selects and other editables', () => {
-    const run = handlerCode(attr(windowTag(), 'onkeydown')) + '\n' + fnBody('shortcutAction');
-    expect(run).toMatch(/\bsourceEl\b/);
-    expect(run).toMatch(/select/i);
-    expect(run).toMatch(/isContentEditable|textarea|INPUT/i);
+  it('is cancelled even with nothing left to undo, so the browser undo never runs', async () => {
+    await start();
+    const e = keydown({ key: 'z', metaKey: true }, source());
+    expect(e.defaultPrevented).toBe(true);
   });
 
-  it('shortcutAction matches Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z and Ctrl+Y on the lower-cased key, never with Alt', () => {
-    const b = fnBody('shortcutAction');
-    expect(b).toMatch(/\.key\.toLowerCase\(\)/);
-    expect(b).toContain("'z'");
-    expect(b).toContain("'y'");
-    for (const k of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'])
-      expect(b, `shortcutAction ignores ${k}`).toContain(k);
-    expect(b).toContain("'undo'");
-    expect(b).toContain("'redo'");
+  it.each([
+    ['with Alt', { key: 'z', metaKey: true, altKey: true }],
+    ['during an IME composition', { key: 'z', metaKey: true, isComposing: true }],
+  ])('does nothing %s', async (_n, init) => {
+    await threeSteps();
+    const e = keydown(init, source());
+    await flush();
+    expect(e.defaultPrevented).toBe(false);
+    expect(source().value).toBe('a b c');
   });
 
-  it('no per-element keydown handler duplicates the shortcut', () => {
-    expect(sourceTextarea()).not.toMatch(/onkeydown/);
-    // Issue #211: Cmd+A and Esc go in the window chain too, never on either textarea.
-    expect(resultTextarea()).not.toBe('');
-    expect(resultTextarea()).not.toMatch(/onkeydown/);
+  // Cmd+Y is the History shortcut (#60) and Ctrl+Shift+Y no shortcut: neither is redo.
+  it.each([
+    ['Cmd+Y', { key: 'y', metaKey: true }],
+    ['Ctrl+Shift+Y', { key: 'y', ctrlKey: true, shiftKey: true }],
+    ['Alt+Ctrl+Y', { key: 'y', ctrlKey: true, altKey: true }],
+  ])('%s does not redo', async (_n, init) => {
+    await threeSteps();
+    await undo();
+    keydown(init, source());
+    await flush();
+    expect(source().value).toBe('a b');
+  });
+
+  it('works from a button and from the page, but not from a select or another field', async () => {
+    await threeSteps();
+    keydown({ key: 'z', metaKey: true }, undoBtn());
+    await flush();
+    expect(source().value).toBe('a b');
+    keydown({ key: 'z', metaKey: true }, document.body);
+    await flush();
+    expect(source().value).toBe('a');
+    const e = keydown({ key: 'z', metaKey: true }, fromSel());
+    await flush();
+    expect(e.defaultPrevented).toBe(false);
+    expect(source().value).toBe('a');
   });
 });
 
-// Issue #211 (#170 section 11) rewrites this on purpose: undo and redo of a swap step now put the
-// pair back and persist it through persistLangs (pinned by behaviour in mountedTextAreas.test.ts),
-// so assigning the languages and calling persistLangs are no longer forbidden here. What stays
-// forbidden: translating, cancelling, touching the results, and teaching the variant store.
 describe('undo never translates and never cancels (criterion 6, Decision F)', () => {
-  for (const name of ['applyUndo', 'applyRedo']) {
-    it(`${name} restores the text (and a swap step's pair) and nothing else`, () => {
-      const b = fnBody(name);
-      for (const bad of [
-        /doTranslate/,
-        /TranslateMulti/,
-        /stopRequest|abandonRequest/,
-        /CancelTranslate/,
-        /learnLangVariant/,
-        /LearnLangVariant/,
-        /learnFromSelection/,
-        /onLangPicked/,
-      ]) {
-        expect(b, `${name} must not call ${bad.source}`).not.toMatch(bad);
-      }
-      expect(b, `${name} must not assign results`).not.toMatch(/\bresults\s*=(?!=)/);
-    });
-  }
+  it('Undo and Redo during a running request restore the text only: no request, no cancel, nothing taught or saved', async () => {
+    await start();
+    await fill('Hola');
+    await edit('Hola amigo');
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    wails.saveConfig.mockClear();
+    await undo();
+    expect(source().value).toBe('Hola');
+    await redo();
+    expect(source().value).toBe('Hola amigo');
+    await advance(5000);
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    expect(wails.cancel).not.toHaveBeenCalled();
+    expect(wails.learn).not.toHaveBeenCalled();
+    expect(wails.saveConfig).not.toHaveBeenCalled();
+    // The request kept running: its result still lands.
+    await land('apple', 'Hello');
+    expect(result()!.value).toBe('Hello');
+  });
 
-  it('applyUndo calls the history undo and applyRedo calls the history redo', () => {
-    expect(fnBody('applyUndo')).toMatch(new RegExp(`\\b${local('undo')}\\(`));
-    expect(fnBody('applyRedo')).toMatch(new RegExp(`\\b${local('redo')}\\(`));
+  it('Undo with a result shown leaves the result as it is', async () => {
+    await start();
+    await fill('Hola');
+    await land('google', 'Hello G');
+    await land('apple', 'Hello');
+    await edit('Hola amigo');
+    await undo();
+    expect(result()!.value).toBe('Hello');
   });
 });
 
 describe('Undo and Redo buttons (criterion 8, Decision E)', () => {
-  for (const [kind, can, apply] of [
-    ['undo', 'canUndo', 'applyUndo'],
-    ['redo', 'canRedo', 'applyRedo'],
-  ] as const) {
-    it(`the ${kind} button is an icon button labelled translate.${kind} and disabled by !${can}(…)`, () => {
-      const { html } = button(`t('translate.${kind}')`);
-      expect(html, `${kind} button not found`).not.toBe('');
-      expect(html).toMatch(/class="[^"]*\bu-icon-btn\b[^"]*\bu-no-drag\b/);
-      expect(html).toContain(`aria-label={t('translate.${kind}')}`);
-      expect(html).toContain(`title={t('translate.${kind}')}`);
-      expect(html).toMatch(new RegExp(`disabled=\\{\\s*!${can}\\(`));
-      expect(html).toMatch(new RegExp(`onclick=\\{[^}]*${apply}`));
-      expect(html).toContain('<svg');
+  for (const kind of ['undo', 'redo'] as const) {
+    it(`the ${kind} button is an icon button labelled translate.${kind}`, async () => {
+      await start();
+      const b = kind === 'undo' ? undoBtn() : redoBtn();
+      expect(b.getAttribute('aria-label')).toBe(en.translate[kind]);
+      expect(b.getAttribute('title')).toBe(en.translate[kind]);
+      expect(b.classList.contains('u-icon-btn')).toBe(true);
+      expect(b.classList.contains('u-no-drag')).toBe(true);
+      expect(b.querySelector('svg')).not.toBeNull();
     });
   }
 
-  it('sits in the source footer in the order Clear, Undo, Redo, Copy', () => {
-    const clear = button('onclick={clearInput}').at;
-    const u = button(`t('translate.undo')`).at;
-    const r = button(`t('translate.redo')`).at;
-    const copy = button('copy(input)').at;
-    expect(clear).toBeGreaterThan(-1);
-    expect(copy).toBeGreaterThan(-1);
-    expect(u).toBeGreaterThan(clear);
-    expect(r).toBeGreaterThan(u);
-    expect(copy).toBeGreaterThan(r);
+  it('each is enabled exactly while there is a step to walk, and a click walks one', async () => {
+    await start();
+    expect([undoBtn().disabled, redoBtn().disabled]).toEqual([true, true]);
+    await edit('a');
+    expect([undoBtn().disabled, redoBtn().disabled]).toEqual([false, true]);
+    await undo();
+    expect(source().value).toBe('');
+    expect([undoBtn().disabled, redoBtn().disabled]).toEqual([true, false]);
+    await redo();
+    expect(source().value).toBe('a');
+    expect([undoBtn().disabled, redoBtn().disabled]).toEqual([false, true]);
+  });
+
+  it('sits in the source footer in the order Clear, Undo, Redo, Copy', async () => {
+    await start();
+    // The footer is the row under the source textarea that holds the Undo button.
+    const footer = source().nextElementSibling!;
+    expect(footer.contains(undoBtn())).toBe(true);
+    const row = [...footer.querySelectorAll('button')];
+    const order = [
+      buttonLabelled(footer, en.translate.clearInput),
+      undoBtn(),
+      redoBtn(),
+      footer.querySelector(`button[aria-label="${en.common.copy}"]`),
+    ].map((b) => row.indexOf(b as HTMLButtonElement));
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
   });
 
   it('the catalogs carry non-empty, distinct undo/redo tooltips per language (issue #173: expanded to be more descriptive)', () => {

@@ -1,78 +1,142 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #96: both windows and the failed-dot render failures through the one `failureMessage`
-// helper, and the frontend reads the generated snake_case field. The repo has no Svelte render
-// harness, so this pins the markup contract from the component sources (visual layout is the
-// principal's hand test after build, per the approved wireframe).
+// Issue #96: both windows and the failed dot render failures through the one `failureMessage`
+// helper, and the frontend reads the generated snake_case field. Issue #139: the REAL translate
+// window and TranslateCard are mounted, with only the Wails boundary faked
+// (testing/wailsHarness.ts); visual layout is the principal's hand test.
 
-const win = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-const card = readFileSync(resolve(__dirname, 'TranslateCard.svelte'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-// The {:else if pane === 'failed'} branch, ending at the sibling {:else ...} or the closing {/if}
-// of the same {#if} chain (nested {#if} blocks inside the branch are skipped by depth counting).
-function failedBranch(): string {
-  const marker = "{:else if pane === 'failed'}";
-  const start = win.indexOf(marker);
-  if (start < 0) return '';
-  let depth = 0;
-  const re = /\{#if\b|\{\/if\}|\{:else/g;
-  re.lastIndex = start + marker.length;
-  for (let m = re.exec(win); m; m = re.exec(win)) {
-    if (m[0] === '{#if') depth++;
-    else if (m[0] === '{/if}') {
-      if (depth === 0) return win.slice(start, m.index);
-      depth--;
-    } else if (depth === 0) return win.slice(start, m.index);
-  }
-  return win.slice(start);
+import TranslateWindow from './TranslateWindow.svelte';
+import TranslateCard from './TranslateCard.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import {
+  buttonLabelled,
+  click,
+  fill,
+  land,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
+const SYSTEM = en.engine.apple;
+const AUTH = en.translate.failedAuth.replace('{engine}', SYSTEM);
+const NETWORK = en.translate.failedNetwork.replace('{engine}', SYSTEM);
+const has = (target: HTMLElement, text: string) => (target.textContent ?? '').includes(text);
+const leaf = (target: HTMLElement, text: string) =>
+  [...target.querySelectorAll('span, p')].find((e) => e.textContent?.trim() === text) as
+    HTMLElement | undefined;
+
+beforeEach(() => autoTranslateOn.set(false));
+
+/** The active engine (System) fails with the given wire fields (snake_case, as generated). */
+async function systemFails(fields: Record<string, unknown>) {
+  const target = await mountComponent(TranslateWindow);
+  await fill('Hola');
+  await land('google', 'Hello');
+  await land('apple', '', fields);
+  return target;
 }
 
 describe('translate window failed pane', () => {
-  const branch = failedBranch();
-
-  it('renders the failureMessage result, not the literal generic key', () => {
-    expect(branch, "a pane === 'failed' branch").not.toBe('');
-    // The helper is actually called (the pre-#96 import was dead), and the branch renders its
-    // headline and detail rather than t('translate.failed').
-    expect(win.replace(/import[\s\S]*?from\s*'[^']*';/g, '')).toMatch(/failureMessage\(/);
-    expect(branch).toMatch(/\.headline/);
-    expect(branch).toMatch(/\.detail/);
-    expect(branch).not.toMatch(/t\('translate\.failed'\)/);
+  it('renders the failureMessage headline for the error_kind, with the raw detail, not the generic copy', async () => {
+    const target = await systemFails({ error: 'HTTP 401: invalid key', error_kind: 'auth' });
+    expect(has(target, AUTH)).toBe(true);
+    expect(has(target, 'HTTP 401: invalid key')).toBe(true);
+    expect(has(target, en.translate.failed)).toBe(false);
   });
 
-  it('shows the headline in --app-danger and the detail muted', () => {
-    expect(branch).toMatch(/--app-danger/);
-    expect(branch).toMatch(/muted/);
+  it('shows the headline in --app-danger and the detail muted', async () => {
+    const target = await systemFails({ error: 'dial tcp: timeout', error_kind: 'network' });
+    expect(leaf(target, NETWORK)!.getAttribute('style')).toContain('--app-danger');
+    expect(leaf(target, 'dial tcp: timeout')!.classList.contains('u-muted')).toBe(true);
   });
 
-  it("has a Settings button gated on action === 'settings' that calls ShowSettings()", () => {
-    expect(branch).toMatch(/action\s*===\s*'settings'/);
-    expect(branch).toMatch(/<button[\s\S]*?onclick=\{[^}]*ShowSettings\([^}]*\}[\s\S]*?<\/button>/);
-    expect(branch).toMatch(/t\('titlebar\.settings'\)/);
+  it('offers a Settings button for a credential failure, which calls ShowSettings()', async () => {
+    const target = await systemFails({ error: 'no key', error_kind: 'not_configured' });
+    await click(buttonLabelled(target, en.titlebar.settings));
+    expect(wails.showSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Settings button for any other failure', async () => {
+    const target = await systemFails({ error: 'dial tcp: timeout', error_kind: 'network' });
+    expect(
+      [...target.querySelectorAll('button')].filter(
+        (b) => b.textContent?.trim() === en.titlebar.settings,
+      ),
+    ).toEqual([]);
   });
 });
 
 describe('failed status dot', () => {
-  it('title and aria-label are built from failureMessage, falling back to engineFailed', () => {
-    expect(win).toMatch(/title=\{[\s\S]{0,900}?(failureMessage\(|\.headline)/);
-    expect(win).toMatch(/aria-label=\{[\s\S]{0,900}?(failureMessage\(|\.headline)/);
-    expect(win).toMatch(/translate\.engineFailed/);
+  const dot = (target: HTMLElement) =>
+    target.querySelector(`span[aria-label^="${SYSTEM}"]`) as HTMLElement;
+
+  it('title and aria-label carry the failureMessage headline', async () => {
+    const target = await systemFails({ error: 'HTTP 401', error_kind: 'auth' });
+    expect(dot(target).getAttribute('aria-label')).toBe(`${SYSTEM} · ${AUTH}`);
+    expect(dot(target).getAttribute('title')).toBe(`${SYSTEM} · ${AUTH}`);
+  });
+
+  it('an engine that sent no failure payload keeps the bare engineFailed', async () => {
+    wails.translate.mockImplementation(async (req: { request_id: string }) => ({
+      engines: ['google'],
+      request_id: req.request_id,
+    }));
+    const target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    await land('google', 'Hello');
+    expect(dot(target).getAttribute('aria-label')).toBe(`${SYSTEM} · ${en.translate.engineFailed}`);
   });
 });
 
 describe('screenshot TranslateCard', () => {
-  it('shows failureMessage output when tr.error is set and keeps the fixed badge otherwise', () => {
-    expect(card).toMatch(/failureMessage\(/);
-    expect(card).toMatch(/\.error\b/);
-    expect(card).toMatch(/screenshot\.translateFailed/);
+  const card = (tr: Record<string, unknown>) =>
+    mountComponent(TranslateCard, {
+      tr: { engine: 'apple', from: 'es', to: 'en', result: '', ...tr } as never,
+    });
+
+  it('shows the failureMessage headline and detail when tr.error is set', async () => {
+    const target = await card({ error: 'HTTP 401', error_kind: 'auth' });
+    expect(has(target, AUTH)).toBe(true);
+    expect(target.querySelector('[data-testid="failure-detail"]')?.textContent?.trim()).toBe(
+      'HTTP 401',
+    );
+    expect(has(target, en.screenshot.translateFailed)).toBe(false);
   });
 
-  it('never offers a Settings button', () => {
-    expect(card).not.toMatch(/ShowSettings/);
+  it('keeps the fixed failed badge for a failure without an error', async () => {
+    const target = await card({});
+    expect(has(target, en.screenshot.translateFailed)).toBe(true);
+    expect(target.querySelector('[data-testid="failure-detail"]')).toBeNull();
+  });
+
+  it('never offers a Settings button, even for a credential failure', async () => {
+    const target = await card({ error: 'no key', error_kind: 'not_configured' });
+    expect(target.querySelectorAll('button')).toHaveLength(0);
+    expect(wails.showSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -87,8 +151,11 @@ describe('wire field name', () => {
     }
     return out;
   }
+  // Source: retirement guard; a render cannot see that a retired field name is read nowhere.
   it('no frontend production source reads the camelCase name (AC10)', () => {
-    const offenders = walk(resolve(__dirname, '..')).filter((f) => retired.test(readFileSync(f, 'utf8')));
+    const offenders = walk(resolve(__dirname, '..')).filter((f) =>
+      retired.test(readFileSync(f, 'utf8')),
+    );
     expect(offenders).toEqual([]);
   });
 });

@@ -1,72 +1,123 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { en } from '../i18n/en-US.ts';
 
-// Wiring contract for the two result-pane fixes found while hand-testing #82 (the pure rules are in
-// utils/resultPaneSettle.test.ts). No Svelte render harness exists yet (#78), so this reads the
-// component source, like swapWindow.test.ts and sessionRetention.test.ts.
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
+// The two result-pane fixes found while hand-testing #82 (the pure rules are in
+// utils/resultPaneSettle.test.ts), plus the engine-pick fix. Issue #139: the REAL window is mounted;
+// only the Wails boundary is faked (testing/wailsHarness.ts).
 
-// Issue #211: Clear's abandon steps move into one helper shared with the Stop and history Use, so a
-// rule about Clear reads clearInput's own body together with the bodies of the window functions it
-// calls. Comments are blanked first, so a comment never satisfies a rule.
-const code = src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
-function fnBody(name: string): string {
-  const m = code.match(new RegExp(`\\n  (?:async )?function ${name}\\([^)]*\\)[^{]*\\{[\\s\\S]*?\\n  \\}`));
-  expect(m, `${name}() not found`).not.toBeNull();
-  return m![0];
-}
-function withCallees(name: string): string {
-  const body = fnBody(name);
-  const called = new Set(
-    [...body.matchAll(/\b(\w+)\(/g)]
-      .map((m) => m[1])
-      .filter((n) => n !== name && new RegExp(`\\n  (?:async )?function ${n}\\(`).test(code)),
-  );
-  return [body, ...[...called].map(fnBody)].join('\n');
-}
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
+
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import {
+  advance,
+  buttonLabelled,
+  click,
+  fill,
+  land,
+  mountComponent,
+  pick,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
+const SYSTEM = en.engine.apple;
+const GOOGLE = en.engine.google;
+let target: HTMLElement;
+const dot = (name: string) =>
+  target.querySelector(`span[aria-label^="${name}"]`)?.getAttribute('aria-label') ?? null;
+const loadingBar = () => target.querySelector('.kai-loading-bar');
+const translateBtn = () => target.querySelector('button.u-btn--primary') as HTMLButtonElement;
+const resultText = () =>
+  (target.querySelectorAll('textarea')[1] as HTMLTextAreaElement | undefined)?.value ?? null;
+const engineSelect = () =>
+  target.querySelector(`select[aria-label="${en.translate.engineActive}"]`) as HTMLSelectElement;
+const failed = () => (target.textContent ?? '').includes(en.translate.failed);
+
+beforeEach(() => autoTranslateOn.set(false));
 
 describe('a fast engine answering first does not make the active engine read as failed', () => {
-  it('the result handler ends the wait only when the request has settled (every started engine reported)', () => {
-    // Inside the result handler: the same line in doTranslate (the call returned) is a different rule.
-    const m = src.match(/const offResult = onEvent\([\s\S]*?\n {4}\}\);/);
-    expect(m, 'result handler not found').not.toBeNull();
-    // Issue #211 loosens this on purpose: the settle check also reads the cancel record (a third argument).
-    expect(m![0]).toMatch(/if \(requestSettled\(\w+, results(, \w+)?\)\) awaiting = false;/);
+  it('the wait ends only when every started engine reported: until then the active engine is loading, its dot pending', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    await land('google', 'G1');
+    expect(loadingBar()).not.toBeNull();
+    expect(failed()).toBe(false);
+    expect(dot(SYSTEM)).toBe(`${SYSTEM} · ${en.translate.enginePending}`);
+    expect(dot(GOOGLE)).toBe(`${GOOGLE} · ${en.translate.engineDone}`);
+    expect(translateBtn().disabled).toBe(true);
+    expect(translateBtn().textContent).toContain(en.common.loading);
+    await land('apple', 'A1');
+    expect(loadingBar()).toBeNull();
+    expect(resultText()).toBe('A1');
+    expect(translateBtn().disabled).toBe(false);
   });
-  it('doTranslate opens the wait and Clear closes it; no timer closes it (#109)', () => {
-    expect(src).toMatch(/loading = true;\s*awaiting = true;/);
-    // #116 puts `requestedThisRun = false;` between the two; the wait is still closed by Clear.
-    // Issue #211 rewrites this on purpose: the abandon steps may sit in the helper Clear calls.
-    const clear = withCallees('clearInput');
-    expect(clear).toMatch(/\brequested = false;/);
-    expect(clear).toMatch(/\brequestedThisRun = false;/);
-    expect(clear).toMatch(/\bawaiting = false;/);
-    expect(src).not.toMatch(/setTimeout\([^)]*awaiting/);
-  });
-  it('the pane and the status dots read the wait, not the first-result loading flag', () => {
-    expect(src).toMatch(/paneState\(\{[\s\S]*?loading: awaiting,/);
-    // Issue #211: the dots also read the cancel record (a fifth argument).
-    expect(src).toMatch(/statusDots\(allEngines, results, awaiting, requestedThisRun(, \w+)?\)/);
+
+  it('a request opens the wait and only Clear (or a report) closes it: no timer ends it (#109)', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    await advance(10 * 60_000);
+    expect(loadingBar()).not.toBeNull();
+    expect(buttonLabelled(target, en.translate.cancel)).not.toBeNull();
+    expect(failed()).toBe(false);
+    await click(buttonLabelled(target, en.translate.clearInput));
+    expect(loadingBar()).toBeNull();
+    expect(buttonLabelled(target, en.translate.cancel)).toBeNull();
+    expect(failed()).toBe(false);
+    expect(dot(SYSTEM)).toBe(SYSTEM);
   });
 });
 
 describe('the engine dropdown does not show every engine as disabled', () => {
-  it('options are disabled from the GetAllEngines list, not from the missing enabled field', () => {
-    expect(src).toMatch(/disabled=\{isEngineOptionDisabled\(e\.value, allEngines\)\}/);
-    expect(src).not.toMatch(/disabled=\{!e\.enabled\}/);
-    expect(src).toContain('engineOptionLabel(');
+  it('options are disabled from the GetAllEngines list, not from the enabled field GetEngines lacks', async () => {
+    target = await mountComponent(TranslateWindow);
+    expect([...engineSelect().options].map((o) => o.disabled)).toEqual([false, false]);
+  });
+
+  it('an engine GetAllEngines reports disabled is listed disabled, with the localized word', async () => {
+    wails.engines = wails.engines.map((e) => (e.value === 'google' ? { ...e, enabled: false } : e));
+    target = await mountComponent(TranslateWindow);
+    const google = [...engineSelect().options].find((o) => o.value === 'google')!;
+    const apple = [...engineSelect().options].find((o) => o.value === 'apple')!;
+    expect(google.disabled).toBe(true);
+    expect(google.textContent?.trim()).toBe(`${GOOGLE} (${en.translate.engineDisabled})`);
+    expect(apple.disabled).toBe(false);
   });
 });
 
 // Hand test of #82 (2026-09-26): picking another engine in the result-pane dropdown did not switch
-// the pane. activeEngine was derived from activeEngineFor(LAST_ENGINE_KEY, ...), which reads
-// localStorage directly, so the derivation had no reactive dependency on the pick; the dropdown
-// showed the new engine until the next render (Translate) snapped it back to the old one.
+// the pane; the next render snapped it back to the old engine.
 describe('picking an engine in the result-pane dropdown switches the pane', () => {
-  it('the active-engine derivation depends on the last-used store', () => {
-    const m = src.match(/const activeEngine = \$derived[\s\S]*?;\n/);
-    expect(m, 'activeEngine derivation not found').not.toBeNull();
-    expect(m![0]).toContain('$lastUsedStore');
+  it('the pane follows each pick, and the pick stays after the next result lands', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    await land('google', 'G1');
+    await land('apple', 'A1');
+    expect(resultText()).toBe('A1');
+    await pick(engineSelect(), 'google');
+    expect(resultText()).toBe('G1');
+    expect(engineSelect().value).toBe('google');
+    await click(translateBtn());
+    await land('apple', 'A2');
+    await land('google', 'G2');
+    expect(engineSelect().value).toBe('google');
+    expect(resultText()).toBe('G2');
   });
 });
