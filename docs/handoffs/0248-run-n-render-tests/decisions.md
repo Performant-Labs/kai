@@ -26,3 +26,9 @@
 - **Assumed:** F's skip-comment form of the Internal line satisfies criterion 7 (per A finding 7 and docs/releasing.md).
 - **Hedged:** Two extra mutation spot-checks (swap persistLangs, 500 ms dedupe) failed as expected; abandonRequest cancel and History shortcut are not pinned, but were not on master either.
 - **Evidence:** handoff-T-green.md; run log in session scratchpad.
+
+## Phase 7 (Anti-duplication gate) - A - 2026-12-07
+- **Decided:** PASS. Exactly one new shared object (`components/testing/wailsHarness.ts`), a leaf justified by the brief; no second module, config or dependency change; no production file edited; no new file carries a full copy of the TranslateWindow fake set (the three new settings-tab tests use the settings folder's own fake set).
+- **Assumed:** Leaving the 8 `mounted*` files and 5 out-of-glob mount files on their inline fakes is acceptable (brief: migrate only as a pure simplification).
+- **Hedged:** One warn: two fake-set patterns now coexist; a follow-up migration is O's call.
+- **Evidence:** `git diff --name-status f63864f HEAD` outside docs and `*.test.ts` (CHANGELOG.md, wailsHarness.ts); unchanged package.json, lockfiles, vitest config; harness imports; sample test heads. Handoff: docs/handoffs/0248-run-n-render-tests/handoff-A-dup.md.
