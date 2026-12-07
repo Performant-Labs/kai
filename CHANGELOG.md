@@ -21,6 +21,7 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 - History: with a row selected, Enter on a focused Use, Copy, Delete or Show more button now presses that button. It used to use the selected row instead, so Enter on the Delete button of another row brought back the selected one and deleted nothing (#240).
 - Translate window: an engine that has already failed now shows as failed in its status dot and tooltip at once, instead of "Translating…" until the other engines finish (#241).
 - Correction to the 0.7.0 notes: the log records each translation request you ask for at the default Info level. An automatic translation (translate as you type) logs its request, results and History lines only at Debug level; at Info the log shows only whether it was saved to History or dropped (#244).
+- Translating again in a context now uses OpenAI, Anthropic and Gemini when their API key is saved. Once a key was saved, the retranslation skipped these engines, both as the selected engine and as the cloud fallback, and asked you to add a cloud engine that was already set up (#220).
 
 ## [0.7.0] - 2026-12-05
 
