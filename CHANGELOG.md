@@ -9,6 +9,12 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 <!-- changelog-skip: #242 #221 #247 (Wails server mode compiles for headless UI walkthroughs, test hygiene and removed orphaned CI files: no change to the app) -->
 
+### Bug Fixes
+- History: a double-click on a row's Delete now deletes only that row. The second press used to land on the next row's Delete after the list moved up, so two rows were deleted. A double-click that begins on any row button (Use, Copy, Delete, Show more) now does that button's job once and never also uses a row, wherever the second press lands, in the History window and in Settings > History (#240).
+- History: with a row selected, Enter on a focused Use, Copy, Delete or Show more button now presses that button. It used to use the selected row instead, so Enter on the Delete button of another row brought back the selected one and deleted nothing (#240).
+- Translate window: an engine that has already failed now shows as failed in its status dot and tooltip at once, instead of "Translating…" until the other engines finish (#241).
+- Correction to the 0.7.0 notes: the log records each translation request you ask for at the default Info level. An automatic translation (translate as you type) logs its request, results and History lines only at Debug level; at Info the log shows only whether it was saved to History or dropped (#244).
+
 ## [0.7.0] - 2026-12-05
 
 <!-- changelog-skip: #156 #216 (the fast-mode quality check in the opt-in probe and the batch-API decision: probe and docs only, no change to the app) -->

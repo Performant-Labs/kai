@@ -202,20 +202,50 @@
     emitEvent(EventHistoryUse, usePayload(item));
   }
 
-  // A double-click anywhere on a row is its "Use" (issue #131). The row's buttons keep their own
-  // job: a double-click on one of them (Use, Copy, Delete, Show more) is two clicks of that button,
-  // never also the row's Use.
+  // Whether the current double-click began on a row button (issue #240): set by its first press.
+  // One flag for the whole list, not one per row, because Delete removes the row the double-click
+  // began on before the second press lands. Bookkeeping only, so a plain let (like loadToken).
+  let pressBeganOnButton = false;
+
+  function isFromButton(e: Event): boolean {
+    return e.target instanceof Element && e.target.closest('button') !== null;
+  }
+
+  // A double-click anywhere on a row is its "Use" (issue #131). A double-click that began on one of
+  // the row's buttons (Use, Copy, Delete, Show more) is that button's single click and nothing
+  // more, wherever its second press lands (issue #240): the first press can change the layout (a
+  // delete shifts the rows up, Show more pushes itself down), so the second press and the dblclick
+  // may land on the text of this or another row.
   function onRowDblclick(e: MouseEvent, item: HistoryRow) {
-    if (e.target instanceof Element && e.target.closest('button')) return;
+    const began = pressBeganOnButton;
+    pressBeganOnButton = false;
+    if (began || isFromButton(e)) return;
     use(item);
   }
 
-  // The second press of a double-click would select the word under it: a row is not text to edit
-  // here, so that press does not select (a drag still selects, for copying part of a row).
+  // The first press of a click records where a double-click would begin (issue #240). The second
+  // press of a double-click would select the word under it: a row is not text to edit here, so
+  // that press does not select (a drag still selects, for copying part of a row).
   function onRowMousedown(e: MouseEvent) {
-    if (e.detail < 2) return;
-    if (e.target instanceof Element && e.target.closest('button')) return;
+    if (e.detail < 2) {
+      pressBeganOnButton = isFromButton(e);
+      return;
+    }
+    if (isFromButton(e)) return;
     e.preventDefault();
+  }
+
+  // A row button's click handler (issue #240). The click stays inside the button (it never
+  // selects or uses the row), and the second press of a double-click (detail >= 2) does nothing:
+  // after the first press changed the layout it may be on another row's button, so it must not
+  // act as a fresh click there (two rows deleted). A single click (detail 1) and keyboard or
+  // programmatic activation (detail 0) run the action as before.
+  function rowButton(action: () => void) {
+    return (e: MouseEvent) => {
+      e.stopPropagation();
+      if (e.detail >= 2) return;
+      action();
+    };
   }
 
   let toast = $state('');
@@ -292,6 +322,10 @@
       e.preventDefault();
       moveSelection(-1);
     } else if (e.key === 'Enter') {
+      // Enter on a focused button is that button's (issue #240's class: a row button keeps its own
+      // job): the browser turns it into the button's click (detail 0), so the list must neither
+      // use the selected row nor prevent that click.
+      if (isFromButton(e)) return;
       const row = rows.find((r) => r.id === selectedId);
       if (row) {
         e.preventDefault();
@@ -463,10 +497,7 @@
                     <button
                       class="u-btn u-btn--ghost px-2.5 py-1 text-xs"
                       data-testid="history-use"
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        use(h);
-                      }}
+                      onclick={rowButton(() => use(h))}
                     >
                       {t('history.use')}
                     </button>
@@ -474,20 +505,14 @@
                       class="u-btn u-btn--ghost px-2.5 py-1 text-xs"
                       data-testid="history-copy"
                       disabled={!h.result}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        void copy(h);
-                      }}
+                      onclick={rowButton(() => void copy(h))}
                     >
                       {t('history.copy')}
                     </button>
                     <button
                       class="u-btn u-btn--ghost px-2.5 py-1 text-xs"
                       data-testid="history-delete"
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        void deleteRow(h.id);
-                      }}
+                      onclick={rowButton(() => void deleteRow(h.id))}
                     >
                       {t('common.delete')}
                     </button>
@@ -517,10 +542,7 @@
                     <button
                       class="u-muted px-0 py-0.5 text-xs underline"
                       data-testid="history-show-more"
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        toggleExpand(h.id);
-                      }}
+                      onclick={rowButton(() => toggleExpand(h.id))}
                     >
                       {isExpanded(h.id) ? t('history.showLess') : t('history.showMore')}
                     </button>

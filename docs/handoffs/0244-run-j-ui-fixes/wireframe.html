@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run J wireframe: History row double-click (#240) and per-engine status dots (#241)</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #222; background: #fafafa; max-width: 1100px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 32px; border-bottom: 2px solid #999; padding-bottom: 4px; }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  .note { color: #555; font-size: 12px; }
+  .flow { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+  .step { flex: 1 1 300px; min-width: 300px; }
+  .cap { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .win { border: 1px solid #888; background: #fff; }
+  .row { border-bottom: 1px solid #ccc; padding: 8px 10px; }
+  .row.sel { background: #eef3ff; }
+  .meta { display: flex; gap: 8px; font-size: 11px; align-items: center; }
+  .meta .sp { margin-left: auto; display: flex; gap: 4px; }
+  .btn { border: 1px solid #888; border-radius: 4px; padding: 1px 7px; font-size: 11px; background: #fff; }
+  .btn.dis { color: #aaa; border-color: #ccc; }
+  .btn.press { background: #ffe9a8; border-color: #b8860b; font-weight: 700; }
+  .lnk { font-size: 11px; text-decoration: underline; color: #666; }
+  .lnk.press { background: #ffe9a8; font-weight: 700; }
+  .txt { font-size: 12px; margin-top: 4px; }
+  .res { font-size: 12px; color: #1a56c4; }
+  .gone { opacity: .45; text-decoration: line-through; background: #fdd; }
+  .ok { background: #dff3df; border: 1px solid #5a5; padding: 4px 8px; font-size: 12px; margin-top: 6px; }
+  .bad { background: #fde0e0; border: 1px solid #c55; padding: 4px 8px; font-size: 12px; margin-top: 6px; }
+  .ptr { color: #b00; font-weight: 700; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; background: #fff; }
+  td, th { border: 1px solid #bbb; padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; }
+  .d-done { background: #1a56c4; } .d-pend { background: #999; } .d-fail { background: #c0392b; }
+  .d-canc { border: 1.5px solid #999; } .d-act { box-shadow: 0 0 0 2px #1a56c4; }
+  .bar { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #ccc; font-size: 12px; }
+  .tip { display: inline-block; border: 1px solid #333; background: #ffffe0; padding: 1px 6px; font-size: 11px; }
+  code { background: #eee; padding: 0 3px; }
+</style>
+</head>
+<body>
+<h1>Run J (#244): History row double-click (#240) and per-engine status dots (#241)</h1>
+<p class="note">
+  Low-fi. No new screens, controls or copy: this change fixes the <b>behaviour</b> of existing controls and one tooltip's
+  <b>state</b>. Layout, classes and strings stay as they are (<code>HistoryList.svelte</code> rows, <code>TranslateWindow.svelte</code> dot strip).
+  Where the surface appears: History window and Settings &gt; History (same component). Strings are the existing i18n keys; nothing is added.
+  Legend: <span class="btn press">yellow</span> = the control being pressed; <span class="ptr">&#9650;</span> = where the pointer is at that moment.
+  Press numbering: P1 = first press (<code>detail: 1</code>), P2 = second press (<code>detail: 2</code>), then <code>dblclick</code>.
+</p>
+
+<!-- ============================ #240 ============================ -->
+<h2>A. #240: double-click on a row button (History window and Settings &gt; History)</h2>
+
+<h3>A1. Delete, double-click at human speed (180 ms) or instant. Rows: long, E, D, C, B, A (top to bottom)</h3>
+<div class="flow">
+  <div class="step">
+    <div class="cap">Before: pointer on C's Delete (P1 lands)</div>
+    <div class="win">
+      <div class="row"><div class="meta"><span>10:05</span><span>EN &rarr; ES</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div><div class="txt">long (clamped)&hellip;</div></div>
+      <div class="row"><div class="meta"><span>10:04</span><span>E</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:03</span><span>D</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row sel"><div class="meta"><span>10:02</span><span>C</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn press">Delete</span> <span class="ptr">&#9650;</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:01</span><span>B</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:00</span><span>A</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+    </div>
+    <div class="note">P1 (<code>detail: 1</code>): row C is deleted. This is the one intended delete.</div>
+  </div>
+  <div class="step">
+    <div class="cap">Between presses: list shifted up; B's Delete is now under the pointer</div>
+    <div class="win">
+      <div class="row"><div class="meta"><span>10:05</span><span>long</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:04</span><span>E</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:03</span><span>D</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+      <div class="row sel"><div class="meta"><span>10:01</span><span>B</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn press">Delete</span> <span class="ptr">&#9650;</span></span></div></div>
+      <div class="row"><div class="meta"><span>10:00</span><span>A</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div></div>
+    </div>
+    <div class="note">P2 (<code>detail: 2</code>) lands on B's Delete. Its click is <b>ignored</b> (a click with <code>detail &gt;= 2</code> does nothing on any row button). No confirmation dialog is added.</div>
+  </div>
+  <div class="step">
+    <div class="cap">After the <code>dblclick</code></div>
+    <div class="win">
+      <div class="row"><div class="meta"><span>10:05</span><span>long</span></div></div>
+      <div class="row"><div class="meta"><span>10:04</span><span>E</span></div></div>
+      <div class="row"><div class="meta"><span>10:03</span><span>D</span></div></div>
+      <div class="row"><div class="meta"><span>10:01</span><span>B</span></div></div>
+      <div class="row"><div class="meta"><span>10:00</span><span>A</span></div></div>
+    </div>
+    <div class="ok"><b>Required result:</b> <code>long, E, D, B, A</code>. Exactly one row (C) is gone; B survives. No "Use" is emitted.</div>
+    <div class="bad"><b>Bug today:</b> <code>long, E, D, A</code> (B also deleted).</div>
+  </div>
+</div>
+
+<h3>A2. Show more, double-click. Row with long text</h3>
+<div class="flow">
+  <div class="step">
+    <div class="cap">Before: collapsed (clamped to 4 lines), P1 on "Show more"</div>
+    <div class="win">
+      <div class="row sel">
+        <div class="meta"><span>10:05</span><span>EN &rarr; ES</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div>
+        <div class="txt">Long source text, 4 lines clamped&hellip;</div>
+        <div class="res">Long translated text, 4 lines clamped&hellip;</div>
+        <span class="lnk press">Show more</span> <span class="ptr">&#9650;</span>
+      </div>
+    </div>
+    <div class="note">P1: the row expands and "Show more" becomes "Show less", pushed down.</div>
+  </div>
+  <div class="step">
+    <div class="cap">Between presses: expanded; pointer now over row text</div>
+    <div class="win">
+      <div class="row sel">
+        <div class="meta"><span>10:05</span><span>EN &rarr; ES</span><span class="sp"><span class="btn">Use</span><span class="btn">Copy</span><span class="btn">Delete</span></span></div>
+        <div class="txt">Long source text, full, many lines&hellip;<br>&hellip;<br>&hellip; <span class="ptr">&#9650;</span> (P2 lands on text)</div>
+        <div class="res">Long translated text, full&hellip;<br>&hellip;</div>
+        <span class="lnk">Show less</span>
+      </div>
+    </div>
+    <div class="note">P2 (<code>detail: 2</code>) lands on the row text. The row's <code>dblclick</code> fires, but the row remembers the double-click <b>began on a button</b>, so it does <b>not</b> use the row.</div>
+  </div>
+  <div class="step">
+    <div class="cap">After the <code>dblclick</code></div>
+    <div class="ok"><b>Required result:</b> row stays expanded ("Show less"); no <code>Use</code> event; the Translate window is not changed.</div>
+    <div class="bad"><b>Bug today:</b> the row is used (history-use event restores the entry into the Translate panes).</div>
+  </div>
+</div>
+
+<h3>A3. Rules that must hold for every row button</h3>
+<table>
+  <tr><th>Gesture</th><th>Use</th><th>Copy</th><th>Delete</th><th>Show more / less</th><th>Row (use on dblclick)</th></tr>
+  <tr><td>Single click (<code>detail: 1</code>)</td><td>Uses row</td><td>Copies result; "Copied" toast; disabled when the row has no result</td><td>Deletes that row</td><td>Toggles expansion</td><td>Single click only selects the row</td></tr>
+  <tr><td>Keyboard Enter / Space (<code>detail: 0</code>)</td><td>As single click</td><td>As single click</td><td>As single click</td><td>As single click</td><td>n/a</td></tr>
+  <tr><td>Second press of a double-click (<code>detail &gt;= 2</code>) landing on <i>any</i> button</td><td colspan="4">Ignored: no second action, wherever the layout moved the button to</td><td>n/a</td></tr>
+  <tr><td>Double-click that <b>began</b> on a button (Use, Copy, Delete, Show more), second press on <i>anything</i></td><td colspan="4">Only the first press acts (once)</td><td><b>Never uses the row</b></td></tr>
+  <tr><td>Double-click on row text or time (began on text)</td><td colspan="4">No button acts</td><td>Uses the row (unchanged, issue #131)</td></tr>
+</table>
+<p class="note">
+  Use's double-click: P1 uses the row once; P2 is ignored (no second use event) and the row does not add a third.
+  Copy's double-click never uses the row (unchanged). The row-remembers-start flag is cleared by the next <i>first</i> press, so a later genuine double-click on the row text still uses the row.
+  No visual change: no new confirmation, toast or dialog is introduced for Delete (the issue asks for exactly-one-delete, not a confirm).
+</p>
+
+<!-- ============================ #241 ============================ -->
+<h2>B. #241: Translate window, per-engine status dots while a request is still open</h2>
+<p class="note">
+  Surface: the dot strip next to the result pane (one dot per enabled translate engine; the active engine has an accent ring). The tooltip and
+  <code>aria-label</code> are the same string (<code>dotLabel</code>): engine name + state. Strings reused: "Translating&hellip;" (<code>translate.enginePending</code>),
+  "Done", "Failed" (or the failure headline when the engine sent a payload), "Cancelled".
+</p>
+
+<h3>B1. Two engines, request still open: Google has failed, DeepL is still running</h3>
+<div class="flow">
+  <div class="step">
+    <div class="cap">Today (bug)</div>
+    <div class="win">
+      <div class="bar"><span class="dot d-pend d-act"></span><span class="dot d-pend"></span> <span class="note">Google, DeepL</span></div>
+      <div class="row">Google pane: failure message shown (headline + muted detail)<br>
+        Hover Google's dot: <span class="tip">Google &middot; Translating&hellip;</span> &larr; wrong<br>
+        Hover DeepL's dot: <span class="tip">DeepL &middot; Translating&hellip;</span></div>
+    </div>
+  </div>
+  <div class="step">
+    <div class="cap">Required (as soon as Google reports)</div>
+    <div class="win">
+      <div class="bar"><span class="dot d-fail d-act"></span><span class="dot d-pend"></span> <span class="note">Google (red), DeepL (grey)</span></div>
+      <div class="row">Google pane: failure message shown (unchanged)<br>
+        Hover Google's dot: <span class="tip">Google &middot; &lt;failure headline&gt;</span> (or <span class="tip">Google &middot; Failed</span> when no payload)<br>
+        Hover DeepL's dot: <span class="tip">DeepL &middot; Translating&hellip;</span> (unchanged: still running)</div>
+    </div>
+  </div>
+</div>
+
+<h3>B2. Dot state table (per engine, evaluated per engine, never from the request-level "loading" alone)</h3>
+<table>
+  <tr><th>Engine's own state</th><th>Dot</th><th>Tooltip / aria-label</th></tr>
+  <tr><td>Cancelled by the user in this request (checked first)</td><td><span class="dot d-canc"></span> hollow muted ring</td><td>"&lt;Engine&gt; &middot; Cancelled"</td></tr>
+  <tr><td>Has a non-empty <code>result</code> (even while others run)</td><td><span class="dot d-done"></span> accent fill</td><td>"&lt;Engine&gt; &middot; Done"</td></tr>
+  <tr><td>Entry carries <code>error</code> and no <code>result</code> (even while the request is open) &mdash; <b>new</b></td><td><span class="dot d-fail"></span> red fill</td><td>"&lt;Engine&gt; &middot; &lt;failure headline&gt;" or "&lt;Engine&gt; &middot; Failed"</td></tr>
+  <tr><td>Request open, this engine has not reported</td><td><span class="dot d-pend"></span> grey fill</td><td>"&lt;Engine&gt; &middot; Translating&hellip;"</td></tr>
+  <tr><td>Request closed, no result, something was requested</td><td><span class="dot d-fail"></span> red fill</td><td>"&lt;Engine&gt; &middot; Failed" (unchanged)</td></tr>
+  <tr><td>Nothing requested (idle window)</td><td><span class="dot" style="border:1px solid #ddd"></span> no fill</td><td>"&lt;Engine&gt;" alone (unchanged)</td></tr>
+</table>
+<p class="note">
+  Order stays: cancelled &gt; done &gt; pending &gt; failed &gt; idle, with one addition: an entry with <code>error</code> and no <code>result</code> is <b>failed</b> before the
+  request-level pending test. A result wins over an error on the same entry. The result pane's own states are already per-engine
+  (<code>paneState</code> reads entry presence), so only the dot needs to change; the #241 sweep still confirms every caller of
+  <code>statusDot</code>/<code>statusDots</code> (one: <code>TranslateWindow.svelte</code>) and any other "Translating&hellip;" derived from request-level <code>loading</code>
+  (the screenshot window's spinner is request-wide by design: it shows before any engine has reported).
+</p>
+
+<h2>C. States not applicable</h2>
+<p class="note">
+  History empty ("No history yet. Translations you make will appear here."), one row, many rows (grouped Today / Yesterday / date, Load more) and the
+  delete-failed error dialog are unchanged by this run; a double-click rule applies identically to each row in any of them. No empty/one/many/error copy changes.
+</p>
+</body>
+</html>

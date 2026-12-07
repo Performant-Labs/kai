@@ -551,3 +551,49 @@ describe('identity result (#80)', () => {
     expect(statusDot('apple', results, false, true)).toBe('done');
   });
 });
+
+// Issue #241: each engine's dot shows that engine's own state as soon as it reports, even while
+// other engines of the request still run. `loading` is the request's state, so it must not hold an
+// engine that already reported a failure on "Translating…". "Reported" is the module's one test,
+// entry presence in results (as paneState and allReported read it), so the dot and the pane never
+// disagree about the same engine.
+describe("a failed engine's dot while other engines still run (#241)", () => {
+  const failure: PaneResult = {
+    engine: 'google',
+    result: '',
+    error: 'network down',
+    error_kind: 'network',
+  };
+
+  it('two engines, request open: the one that failed is failed, the one still running is pending', () => {
+    const dots = statusDots(ENGINES, { google: failure }, true, true);
+    expect(dots.google).toBe('failed');
+    expect(dots.deepl).toBe('pending');
+  });
+
+  it('while the request runs, the dot agrees with the pane for an engine that reported without a result', () => {
+    const reported: PaneResult[] = [
+      failure, // a failure payload
+      { engine: 'google', error: 'boom' }, // a failure payload with no result field at all
+      { engine: 'google', result: '' }, // a payload with neither a result nor an error
+    ];
+    for (const entry of reported) {
+      const results = { google: entry };
+      const args = { hasEngines: true, engine: 'google', results, loading: true, requested: true };
+      expect(paneState(args), JSON.stringify(entry)).toBe('failed');
+      expect(statusDot('google', results, true, true), JSON.stringify(entry)).toBe('failed');
+    }
+  });
+
+  // Guards on the existing order around the new rule (they pass before the fix; they fail if the
+  // new rule is put in the wrong place).
+  it('a stopped engine stays cancelled while the request runs, even with a failure entry', () => {
+    const stopped = pane.markCancelled(pane.emptyCancelRecord(), 'google');
+    expect(statusDot('google', { google: failure }, true, true, stopped)).toBe('cancelled');
+  });
+
+  it('with nothing requested, a stale entry with no result is idle, not failed (the #81 rule)', () => {
+    expect(statusDot('google', { google: { result: '' } }, false, false)).toBe('idle');
+    expect(statusDot('google', { google: failure }, false, false)).toBe('idle');
+  });
+});
