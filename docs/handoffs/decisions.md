@@ -1147,3 +1147,9 @@ Applied F patch to 3 test files; suite GREEN (authoritative cmd exit 0, race x3 
 
 ## 2026-12-05 A (Phase 7, anti-duplication, #247)
 PASS. installAboutMenu extended in place by build tag, check-server follows check-cross, testsupport is the brief-justified new object with delegates keeping Out files untouched. No parallel paths. Handoff: docs/handoffs/0247-run-m-walkthrough-test-hygiene/handoff-A-dup.md.
+
+## 0245-run-k-stop-everywhere — Run K: Stop everywhere (#232, #129) — 2026-12-07 (D, design)
+- **Decided:** a low-fi HTML wireframe (`docs/handoffs/0245-run-k-stop-everywhere/wireframe.html`) covering two windows. The screenshot window gets a "✕ Cancel" under "Recognizing text…" during OCR, with Esc doing the same. A Stop restores the earlier result, or shows the cancelled pane when there is none, plus the "Cancelled" toast. The translate window shows its existing request-level Cancel while `correcting` is true, and Esc does the same. A cancelled correction leaves the source as typed and does not go on to translate. Capture has no new control: no Kai window exists before the region is chosen.
+- **Assumed:** Esc during the screenshot window's translating phase triggers Cancel all. A new status string `translate.correcting` ("Correcting grammar and wording…") names what Cancel stops. Everything else reuses existing i18n keys and controls.
+- **Hedged:** the decision to restore the earlier OCR result on Stop depends on the frontend keeping a snapshot when a run starts, and that is F's implementation. The cancel entry point (reuse `CancelTranslate` or add one) is left to A and F.
+- **Evidence:** rendered headlessly in Chromium and viewed. The Cancel label wrap and the toast overlap were fixed after the first render. All glyphs are Unicode, with no hand-authored SVG.
