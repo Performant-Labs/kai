@@ -32,3 +32,9 @@
 - **Decided:** PASS. The delta `6c1c258..30f3255` is one production line group in `ScreenshotWindow.svelte`: `cancelAll()` now shows the existing `translate.cancelled` toast through the existing `showToast`. No new control, key, binding or registry; Esc and the button share `cancelAll()`. Round-1 architecture is unchanged.
 - **Assumed:** The per-engine `cancelEngine` correctly stays toast-free (brief and A4 cover the whole run only).
 - **Hedged:** Round-1 warns stand (hand-edited generated bindings; large `apple_ocr.swift` move); neither is blocking.
+
+## Phase 8 rework round 2 (UI walkthrough) - U - 2026-12-07
+- **Decided:** PASS. Round-1 Finding 1 (wireframe A4) is closed: in the screenshot window, Esc and the "Cancel all" button each send one `CancelTranslate(<run id>, '')` and show the "Cancelled" toast. I re-walked the whole surface (screenshot window Stop/Esc in every state, grammar correction Stop/Esc with the real model, 360px), 28 checks, all PASS, console clean.
+- **Assumed:** The walk pins From = English and To = Spanish (Mexico) in the translate window, because correction does not run for an Auto source (existing behavior). The screenshot window's inputs are stubbed pushes (a server build cannot capture); the backend does not know those ids, so the Go side of those cancels is T's tests.
+- **Hedged:** Real picker Esc, a real Vision/Tesseract OCR stop, the hotkey-entry correction Stop and the Foundation Models unwind are not reachable in a server build and stay hand checks for the 0.7.1 smoke matrix.
+- **Evidence:** `handoff-U.md` (state matrix, request ids, server log lines, History count 0, screenshots in the run's `u-screenshots/` folder).
