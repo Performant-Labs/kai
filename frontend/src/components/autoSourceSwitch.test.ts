@@ -1,48 +1,70 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #200 (T, RED): text that arrives in another language than the pinned source switches the
-// source dropdown, replaces the target with the old source and translates, for EVERY way text
-// arrives. The repo has no Svelte render harness (#28), so the wiring is pinned from the component
-// source, as detectedSourceNote.test.ts does. The decision itself is the backend's
-// (PlanSourceSwitch, internal/translate/source_switch_test.go); this pins that every path asks
-// through the ONE shared function, that the switch cannot reach the learn/persist code, and that
-// the cue reuses the result pane's note styling with the swap button as undo.
+// Issue #200: text that arrives in another language than the pinned source switches the source
+// dropdown, replaces the target with the old source and translates, for EVERY way text arrives. The
+// decision is the backend's (PlanSourceSwitch, internal/translate/source_switch_test.go); the flow
+// is executed in sourceSwitchFlow.test.ts. Issue #139: the REAL window is mounted with only the
+// Wails boundary faked (testing/wailsHarness.ts). Already pinned on the mounted window in
+// mountedSourceSwitch.test.ts: the fill asks the planner once and the switch neither teaches nor
+// saves; the Translate button, Cmd+Enter and a paste translate with the switch, typing does not;
+// swap after a switch is a real swap (#39). The settings switch is in
+// settings/generalTabAutoSwitchSource.test.ts.
 
-const read = (f: string) => readFileSync(resolve(__dirname, f), 'utf8');
-const win = read('TranslateWindow.svelte');
-const general = read('settings/GeneralTab.svelte');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-function fnBody(name: string): string {
-  const m = new RegExp(`\\n  (?:async )?function ${name}\\(`).exec(win);
-  expect(m, `${name} not found`).not.toBeNull();
-  const start = m!.index + 1;
-  const ends = [
-    win.indexOf('\n  function ', start + 1),
-    win.indexOf('\n  async function ', start + 1),
-    win.indexOf('\n  const ', start + 1),
-    win.indexOf('\n  let ', start + 1),
-  ].filter((i) => i > -1);
-  return win.slice(start, ends.length ? Math.min(...ends) : undefined);
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import { langName } from '../i18n';
+import {
+  click,
+  fill,
+  flush,
+  land,
+  lastRequest,
+  mountComponent,
+  typeInto,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
+let target: HTMLElement;
+const source = () => target.querySelector('textarea') as HTMLTextAreaElement;
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const cue = () =>
+  target.querySelector('[data-testid="source-switched-note"]') as HTMLElement | null;
+
+beforeEach(() => autoTranslateOn.set(false));
+
+async function start() {
+  target = await mountComponent(TranslateWindow);
 }
 
-const flow = read('sourceSwitchFlow.ts');
-
-// The behaviour of the flow is executed in sourceSwitchFlow.test.ts (and the whole window in
-// mountedSourceSwitch.test.ts where it can be mounted). What is pinned from source here is only the
-// wiring that a behaviour test of the module cannot see: that the window builds its switcher from
-// the real binding and routes each arrival path into it.
 describe('the window is wired to the one flow', () => {
-  it('asks the backend planner from exactly one place, through the binding', () => {
-    expect(win.match(/PlanSourceSwitch\(/g)?.length).toBe(1);
-    expect(win).toMatch(/PlanSourceSwitch[\s\S]*translatewrapper\.ts/);
-    expect(win).toContain('createSourceSwitcher(');
-  });
-
+  // Source: dependency-direction guard; a render cannot see what a module imports or names.
   it('the flow module cannot reach the learn or persist code', () => {
+    const flow = readFileSync(resolve(__dirname, 'sourceSwitchFlow.ts'), 'utf8');
     for (const s of [
       'learnLangVariant',
       'LearnLangVariant',
@@ -55,78 +77,98 @@ describe('the window is wired to the one flow', () => {
     ]) {
       expect(flow, s).not.toContain(s);
     }
-    // ...and the deps the window gives it assign the selects only.
-    const i = win.indexOf('createSourceSwitcher(');
-    const deps = win.slice(i, win.indexOf('\n  });', i));
-    for (const s of ['learnLangVariant', 'persistLangs', 'onLangPicked', 'SaveConfig']) {
-      expect(deps, s).not.toContain(s);
-    }
   });
 
-  it('the fill (hotkey, tray, auto-clipboard) marks a new arrival, then translates with the switch', () => {
-    const i = win.indexOf('onEvent(EventInputFill');
-    const body = win.slice(i, win.indexOf('\n    });', i));
-    expect(body.search(/setSource\(\s*text\s*,\s*'program'\s*\)/)).toBeLessThan(
-      body.indexOf('switcher.newArrival()'),
-    );
-    expect(body.indexOf('switcher.newArrival()')).toBeLessThan(
-      body.indexOf('translateWithSwitch('),
-    );
-    expect(body).not.toMatch(/\bdoTranslate\(/);
+  it('a drop asks the planner like a paste; a cut never does', async () => {
+    await start();
+    typeInto(source(), 'Hola amigo', 'deleteByCut');
+    await flush();
+    expect(wails.plan).not.toHaveBeenCalled();
+    typeInto(source(), 'Hola amigo mío', 'insertFromDrop');
+    await flush();
+    expect(wails.plan).toHaveBeenCalledTimes(1);
+    expect(wails.plan.mock.calls[0][0]).toMatchObject({ text: 'Hola amigo mío', from: 'es' });
   });
 
-  it('the Translate button and Cmd+Enter translate with the switch', () => {
-    expect(win).toMatch(/onclick=\{\(\)\s*=>\s*translateWithSwitch\(Trigger\.TriggerButton\)\}/);
-    expect(fnBody('handleTranslateShortcut')).toContain('translateWithSwitch(');
-    expect(fnBody('handleTranslateShortcut')).not.toMatch(/\bdoTranslate\(/);
+  it('a fill is a new arrival: a correction declined for the last text is offered again', async () => {
+    const corrected = {
+      corrected: true,
+      status: 'corrected',
+      reason: '',
+      text: 'Hola, amigo',
+      original: 'Hola amigo',
+      language: 'es',
+      changes: [{ before: 'Hola', after: 'Hola,' }],
+    };
+    wails.config = { ...wails.config, correct_source_text: true };
+    await start();
+    wails.correct.mockResolvedValue(corrected);
+    await fill('Hola amigo');
+    await land('apple', 'Hello, friend');
+    // "Translate the original instead" declines the correction of this text.
+    await click(target.querySelector('[data-testid="translate-original"]'));
+    expect(lastRequest().text).toBe('Hola amigo');
+    // The same text arrives again: it is a new arrival, so its correction applies again.
+    await fill('Hola amigo');
+    expect(lastRequest().text).toBe('Hola, amigo');
   });
 
-  it('only a paste or drop, never typing or a cut, reaches translateIfSwitched', () => {
-    const b = fnBody('onSourceInput');
-    const at = b.indexOf('translateIfSwitched(');
-    expect(at).toBeGreaterThan(-1);
-    expect(b.slice(Math.max(0, at - 200), at)).toMatch(/insertFromPaste/);
-    expect(b.slice(Math.max(0, at - 200), at)).not.toMatch(/deleteByCut/);
+  it('a result that still carries the engine detection (#162) asks the planner again, once per request', async () => {
+    await start();
+    await fill('Bonjour mon ami');
+    expect(wails.plan).toHaveBeenCalledTimes(1);
+    await land('google', 'Hello my friend', { detected_from: 'fr' });
+    expect(wails.plan).toHaveBeenCalledTimes(2);
+    expect(wails.plan.mock.calls[1][0]).toMatchObject({
+      text: 'Bonjour mon ami',
+      from: 'es',
+      detected: 'fr',
+    });
+    await land('apple', 'Hello my friend', { detected_from: 'fr' });
+    expect(wails.plan).toHaveBeenCalledTimes(2);
   });
 
-  it('a result that still carries the engine detection (#162) retries through the same flow, once', () => {
-    const i = win.indexOf('onEvent(EventTranslateResult');
-    const body = win.slice(i, win.indexOf('\n    });', i));
-    expect(body).toContain('translateIfSwitched(');
-    expect(body).toContain('detected_from');
-    expect(body).toContain('hintedRequestId');
-  });
-
-  it('swap is always a real swap: it never undoes the automatic switch (issue #39)', () => {
-    expect(fnBody('swap')).not.toMatch(/switcher\.undo\(\)/);
+  it('that retry translates again when it switched, with trigger detected_source', async () => {
+    wails.languages = ['auto', 'en', 'es', 'fr'];
+    await start();
+    wails.plan.mockResolvedValueOnce({ switched: false, from: '', to: '' });
+    await fill('Bonjour mon ami');
+    wails.plan.mockResolvedValueOnce({ switched: true, from: 'fr', to: 'es' });
+    await land('apple', 'Hello my friend', { detected_from: 'fr' });
+    expect(fromSel().value).toBe('fr');
+    expect(lastRequest()).toMatchObject({ from: 'fr', to: 'es', trigger: 'detected_source' });
   });
 });
 
 describe('the cue', () => {
-  it('renders as a muted note in the result pane, with the languages named', () => {
-    const m = /\{#if cueShown\}([\s\S]*?)\{\/if\}/.exec(win);
-    expect(m, 'cue block').not.toBeNull();
-    expect(m![1]).toContain('u-muted');
-    expect(m![1]).toContain('data-testid="source-switched-note"');
-    expect(m![1]).toContain("t('translate.sourceSwitched'");
+  async function switched() {
+    await start();
+    wails.plan.mockResolvedValueOnce({ switched: true, from: 'en', to: 'es' });
+    await fill('Good morning');
+    await land('apple', 'Buenos días', { from: 'en', to: 'es', detected_from: 'en' });
+  }
+
+  it('renders as a muted note in the result pane, naming both languages', async () => {
+    await switched();
+    expect(cue()).not.toBeNull();
+    expect(cue()!.classList.contains('u-muted')).toBe(true);
+    expect(cue()!.textContent?.trim()).toBe(
+      en.translate.sourceSwitched.replace('{from}', langName('en')).replace('{to}', langName('es')),
+    );
   });
 
-  it('sits inside the result branch, next to the other notes', () => {
-    const branch = win.indexOf("{:else if pane === 'result' && activeResult}");
-    const cue = win.indexOf('{#if cueShown}');
-    expect(cue).toBeGreaterThan(branch);
-    expect(cue).toBeLessThan(win.indexOf('{#if activeResult.detected_from'));
+  it('sits with the other notes, before the detected-source note and the result text', async () => {
+    await switched();
+    const detected = target.querySelector('[data-testid="detected-from-note"]')!;
+    const result = target.querySelectorAll('textarea')[1];
+    expect(cue()!.parentElement).toBe(result.parentElement);
+    const order = [...result.parentElement!.children];
+    expect(order.indexOf(cue()!)).toBeLessThan(order.indexOf(detected));
+    expect(order.indexOf(detected)).toBeLessThan(order.indexOf(result));
   });
 });
 
-describe('the setting', () => {
-  it('has a switch with a tooltip in the general settings that saves auto_switch_source', () => {
-    expect(general).toContain('auto_switch_source');
-    expect(general).toContain("t('settings.autoSwitchSource')");
-    expect(general).toMatch(/title=\{t\('settings\.autoSwitchSourceHint'\)\}/);
-    expect(general).toMatch(/cfg\.auto_switch_source\s*\?\?\s*true/);
-  });
-
+describe('the strings', () => {
   it('has its strings in both locales', () => {
     for (const [name, cat] of [
       ['en', en],

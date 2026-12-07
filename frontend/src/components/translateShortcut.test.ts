@@ -1,92 +1,124 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Issue #165 (Tester, RED): Cmd+Enter translates, only while this window has focus. No Svelte
-// render harness exists (#78), so — like sourceUndo.test.ts / swapWindow.test.ts — this reads the
-// component source and pins the wiring by structure, not by rendering it.
+// Issue #165: Cmd+Enter translates, only while this window has focus (the keydown reaches the
+// window). Issue #173 item 4: the Translate button shows a muted ⌘⏎ hint while it is actionable.
+// Issue #139: the REAL window is mounted; only the Wails boundary is faked
+// (testing/wailsHarness.ts). That Cmd+Enter goes through the switch flow is pinned in
+// mountedSourceSwitch.test.ts, its trigger in translateTrigger.test.ts.
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-const scriptEnd = src.indexOf('</script>');
-const script = src.slice(0, scriptEnd);
-const markup = src.slice(scriptEnd);
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-/** Comments blanked to spaces (offsets preserved), so a comment never satisfies or breaks a rule. */
-const code = script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import {
+  fill,
+  flush,
+  keydown,
+  land,
+  mountComponent,
+  typeInto,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
 
-/** [start, end) brace-matched block starting at the first `{` at or after `from`. */
-function braceBlock(text: string, from: number): string {
-  const open = text.indexOf('{', from);
-  expect(open, 'no opening brace').toBeGreaterThan(-1);
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === '{') depth++;
-    else if (text[i] === '}' && --depth === 0) return text.slice(from, i + 1);
-  }
-  return text.slice(from);
-}
+useWailsHarness();
 
-/** Start offset of a named function in the script: `function name(`. */
-function fnStart(name: string): number {
-  return code.search(new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`));
-}
+let target: HTMLElement;
+const source = () => target.querySelector('textarea') as HTMLTextAreaElement;
+const translateBtn = () => target.querySelector('button.u-btn--primary') as HTMLButtonElement;
+const hint = () => translateBtn().querySelector('.u-shortcut-hint');
 
-/** The full text of a named `function name(...) { ... }` declaration. */
-function fnBody(name: string): string {
-  const start = fnStart(name);
-  expect(start, `${name} not found`).toBeGreaterThan(-1);
-  const paren = code.indexOf(')', start);
-  const block = braceBlock(code, paren);
-  return code.slice(start, paren + block.length);
+beforeEach(async () => {
+  autoTranslateOn.set(false);
+  target = await mountComponent(TranslateWindow);
+});
+
+async function typed(text: string) {
+  typeInto(source(), text);
+  await flush();
 }
 
 describe('Cmd+Enter translates while the window has focus (issue #165)', () => {
-  it('handleTranslateShortcut checks metaKey + Enter, never ctrlKey (Mac-only, not Ctrl+Enter)', () => {
-    const fn = fnBody('handleTranslateShortcut');
-    expect(fn).toMatch(/e\.key\s*!==\s*'Enter'/);
-    expect(fn).toMatch(/!e\.metaKey/);
-    expect(fn).toMatch(/e\.ctrlKey/);
+  it('Cmd+Enter translates; Ctrl+Enter, and Cmd+Enter with another modifier, do not (Mac-only)', async () => {
+    await typed('Hola');
+    for (const init of [
+      { key: 'Enter', ctrlKey: true },
+      { key: 'Enter', metaKey: true, ctrlKey: true },
+      { key: 'Enter', metaKey: true, shiftKey: true },
+      { key: 'Enter', metaKey: true, altKey: true },
+    ]) {
+      keydown(init);
+      await flush();
+    }
+    expect(wails.translate).not.toHaveBeenCalled();
+    keydown({ key: 'Enter', metaKey: true });
+    await flush();
+    expect(wails.translate).toHaveBeenCalledTimes(1);
   });
 
-  it('always prevents default (Enter must not insert a newline in the source textarea)', () => {
-    const fn = fnBody('handleTranslateShortcut');
-    // preventDefault happens before the awaiting/input guard, i.e. unconditionally once matched.
-    const guardAt = fn.search(/if\s*\(\s*!awaiting/);
-    const preventAt = fn.indexOf('preventDefault');
-    expect(preventAt).toBeGreaterThan(-1);
-    expect(guardAt).toBeGreaterThan(-1);
-    expect(preventAt).toBeLessThan(guardAt);
+  it('always prevents the default (no newline in the source), even when it does not translate', async () => {
+    // Empty input: nothing to translate, the key is still taken.
+    const empty = keydown({ key: 'Enter', metaKey: true }, source());
+    await flush();
+    expect(empty.defaultPrevented).toBe(true);
+    expect(wails.translate).not.toHaveBeenCalled();
+    expect(source().value).toBe('');
   });
 
-  it('only calls doTranslate when not already awaiting and there is input (matches the button)', () => {
-    const fn = fnBody('handleTranslateShortcut');
-    expect(fn).toMatch(/!awaiting\s*&&\s*input\.trim\(\)/);
-    expect(fn).toMatch(/translateWithSwitch\(\s*Trigger\.TriggerCmdEnter\s*\)/);
+  it('translates only when the button would: not on blank input, not while a request is open', async () => {
+    await typed('   ');
+    keydown({ key: 'Enter', metaKey: true });
+    await flush();
+    expect(wails.translate).not.toHaveBeenCalled();
+    await fill('Hola');
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    const open = keydown({ key: 'Enter', metaKey: true });
+    await flush();
+    expect(open.defaultPrevented).toBe(true);
+    expect(wails.translate).toHaveBeenCalledTimes(1);
   });
 
-  it('onWindowKeydown consults handleTranslateShortcut before the undo/redo shortcut', () => {
-    const fn = fnBody('onWindowKeydown');
-    const shortcutAt = fn.indexOf('handleTranslateShortcut');
-    const actionAt = fn.indexOf('shortcutAction');
-    expect(shortcutAt).toBeGreaterThan(-1);
-    expect(actionAt).toBeGreaterThan(-1);
-    expect(shortcutAt).toBeLessThan(actionAt);
-  });
-
-  it('onWindowKeydown is wired to the window (only fires while this window has focus)', () => {
-    expect(markup).toMatch(/<svelte:window\s+onkeydown=\{onWindowKeydown\}/);
+  it('works from the source textarea and from anywhere else in the window (window-level keydown)', async () => {
+    await typed('Hola');
+    keydown({ key: 'Enter', metaKey: true }, source());
+    await flush();
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    expect(source().value).toBe('Hola');
+    // The request settles, so the button would be actionable again.
+    await land('google', 'Hello');
+    await land('apple', 'Hello');
+    // A new text, then the key pressed with the focus on no field.
+    await typed('Adiós');
+    keydown({ key: 'Enter', metaKey: true }, document.body);
+    await flush();
+    expect(wails.translate).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('Translate button shows a Cmd+Enter hint (issue #173 item 4)', () => {
-  it('the primary Translate button includes a muted ⌘⏎ hint, only while actionable', () => {
-    const btnStart = markup.indexOf('onclick={() => translateWithSwitch(Trigger.TriggerButton)}');
-    expect(btnStart, 'Translate button not found').toBeGreaterThan(-1);
-    const tagEnd = markup.indexOf('</button>', btnStart);
-    const region = markup.slice(Math.max(0, btnStart - 400), tagEnd);
-    expect(region).toMatch(/!awaiting\s*&&\s*input\.trim\(\)/);
-    expect(region).toContain('⌘');
-    expect(region).toContain('⏎');
-    expect(region).toMatch(/opacity-70/);
+  it('a muted ⌘⏎ hint inside the button, only while it is actionable', async () => {
+    expect(hint(), 'no hint on an empty input').toBeNull();
+    await typed('Hola');
+    expect(hint()).not.toBeNull();
+    expect(hint()!.textContent).toContain('⌘');
+    expect(hint()!.textContent).toContain('⏎');
+    expect(hint()!.classList.contains('opacity-70')).toBe(true);
+    await fill('Hola');
+    expect(hint(), 'no hint while the request is open').toBeNull();
   });
 });

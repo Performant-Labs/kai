@@ -1,11 +1,36 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { en } from '../i18n/en-US.ts';
 
 // The tooltip's geometry is CSS, and jsdom does not compute the cascade for pseudo-elements
 // (getComputedStyle(el, '::after') is not implemented), so this parses app.css and applies the
 // cascade rule by hand: among rules that match the same element/state, the higher specificity
-// wins, and for equal specificity the LATER one wins.
+// wins, and for equal specificity the LATER one wins. Issue #139: every app.css assertion stays a
+// source check for that reason; which class the buttons and the pane carry is read off the REAL
+// mounted window (only the Wails boundary is faked, testing/wailsHarness.ts).
+
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
+
+import TranslateWindow from './TranslateWindow.svelte';
+import { buttonLabelled, mountComponent, useWailsHarness } from './testing/wailsHarness';
+
+useWailsHarness();
 
 const css = readFileSync(resolve(__dirname, '../app.css'), 'utf8');
 
@@ -62,6 +87,7 @@ function winningTransform(
 
 describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
   for (const state of [':hover', ':focus-visible'] as const) {
+    // Source: the winning ::after transform is the CSS cascade, which jsdom does not compute.
     it(`the start variant is not shifted left by translateX(-50%) on ${state}`, () => {
       const t = winningTransform(state);
       expect(t, 'no transform rule found').toBeDefined();
@@ -70,6 +96,7 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
     });
   }
 
+  // Source: a ::after transform in app.css, which jsdom does not compute.
   it('the centred variant still centres on hover (translateX(-50%) is applied to plain .u-tooltip)', () => {
     const plain = rules()
       .filter((r) => /^\.u-tooltip(:hover|:focus-visible)::after$/.test(r.selector))
@@ -78,6 +105,7 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
     expect(plain).toMatch(/translateX\(-50%\)\s*translateY\(0\)/);
   });
 
+  // Source: ::after geometry and font size in app.css, which jsdom does not lay out.
   it('opens below, wraps at a max-width, and uses the text-scale font size', () => {
     const base = css.match(/\.u-tooltip::after\s*\{([^}]*)\}/)![1];
     expect(base).toMatch(/top:\s*calc\(100% \+ 6px\)/);
@@ -92,6 +120,7 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
   // header) opens its tooltip leftwards, from the button's right edge; centred, it ran past the
   // pane and was cut off.
   for (const state of [':hover', ':focus-visible'] as const) {
+    // Source: the winning ::after transform is the CSS cascade, which jsdom does not compute.
     it(`the end variant is not shifted by translateX(-50%) on ${state}`, () => {
       const t = winningTransform(state, 'end');
       expect(t, 'no transform rule found for the end variant').toBeDefined();
@@ -100,6 +129,7 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
     });
   }
 
+  // Source: ::after geometry in app.css, which jsdom does not lay out.
   it('the end variant anchors at the right edge, wraps, and is bounded like the start variant', () => {
     const end = css.match(/\.u-tooltip--end::after\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(end).toMatch(/left:\s*auto/);
@@ -109,16 +139,12 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
     expect(end).toMatch(/max-width:\s*min\(24rem, 90vw\)/);
   });
 
-  it('the pin and auto-clipboard buttons in the FROM header use the end variant', () => {
-    const win = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-    for (const handler of [
-      'onclick={togglePin}',
-      'onclick={() => applyAutoClipboard(!autoClipboard)}',
-    ]) {
-      const at = win.indexOf(handler);
-      expect(at, `${handler} not found`).toBeGreaterThan(-1);
-      const open = win.lastIndexOf('<button', at);
-      expect(win.slice(open, at)).toMatch(/class="[^"]*\bu-tooltip\b[^"]*\bu-tooltip--end\b/);
+  it('the pin and auto-clipboard buttons in the FROM header use the end variant', async () => {
+    const target = await mountComponent(TranslateWindow);
+    for (const label of [en.translate.pin, en.translate.autoClipboard]) {
+      const btn = buttonLabelled(target, label);
+      expect(btn, `${label} button not found`).not.toBeNull();
+      expect(btn!.classList.contains('u-tooltip--end')).toBe(true);
     }
   });
 
@@ -126,6 +152,7 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
   // divider's minimum) and the window itself to about 780 px. The tooltip must never be wider than
   // the room left of its trigger in the pane it opens in (the pin button sits left of the clipboard
   // button, so about 5rem of the pane's width is not available to it), or the pane clips it; container query units measure the pane.
+  // Source: an @supports container-query rule in app.css, which jsdom neither evaluates nor lays out.
   it('the end variant is bounded by the width of its pane (container query units), not only by the viewport', () => {
     const supports =
       css.match(
@@ -139,11 +166,15 @@ describe('tooltip CSS (duplicate/clipped tooltip fix)', () => {
     expect(base).toMatch(/max-width:\s*min\(24rem, 90vw\)/);
   });
 
-  it('the pane container is a container of inline size, and the FROM pane is one', () => {
+  // Source: container-type is CSS, which jsdom does not apply.
+  it('the pane container is a container of inline size', () => {
     expect(css).toMatch(/\.u-pane-container\s*\{[^}]*container-type:\s*inline-size/);
-    const win = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-    const pin = win.indexOf('onclick={togglePin}');
-    const section = win.lastIndexOf('<section', pin);
-    expect(win.slice(section, win.indexOf('>', section))).toMatch(/\bu-pane-container\b/);
+  });
+
+  it('the FROM pane, where the end-variant tooltips open, is a pane container', async () => {
+    const target = await mountComponent(TranslateWindow);
+    const section = buttonLabelled(target, en.translate.pin)!.closest('section');
+    expect(section, 'the pin button is not inside a pane section').not.toBeNull();
+    expect(section!.classList.contains('u-pane-container')).toBe(true);
   });
 });

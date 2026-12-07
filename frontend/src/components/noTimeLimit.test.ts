@@ -1,19 +1,69 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// issue #109 (Tester, RED): source-contract tests for the no-time-limit rework. No Svelte render
-// harness exists (#78), so, like swapWindow.test.ts and sessionRetention.test.ts, these read the
-// component sources. The wiring is pinned by what it must contain, not by variable names, wherever
-// a name is F's choice (`requestId` in the translate window is the exception: the brief names it).
+// Issue #109: the no-time-limit rework. Issue #139: the REAL translate window, screenshot window and
+// TranslateCard are mounted, with only the Wails boundary faked (testing/wailsHarness.ts); the
+// retirement sweeps stay source checks. Pinned elsewhere on the mounted window: the request-level
+// and per-engine Cancel, the Cancelled toast and dot, and a cancelled payload never landing or
+// reading as failed (mountedStop.test.ts); the Translate button held by the open request, not the
+// first result (resultPaneSettle.test.ts); Cancel all and Esc in the screenshot window
+// (mountedScreenshotStop.test.ts).
+
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
+
+import TranslateWindow from './TranslateWindow.svelte';
+import ScreenshotWindow from './ScreenshotWindow.svelte';
+import TranslateCard from './TranslateCard.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import { EventScreenshotOCR, EventTranslateProgress, EventWindowClosing } from '../utils/events';
+import {
+  advance,
+  buttonLabelled,
+  click,
+  fill,
+  fire,
+  flush,
+  land,
+  lastRequest,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness();
+
 const dir = __dirname;
-const read = (f: string) => readFileSync(resolve(dir, f), 'utf8');
-const translateWindow = read('TranslateWindow.svelte');
-const screenshotWindow = read('ScreenshotWindow.svelte');
-const card = read('TranslateCard.svelte');
-const enginesTab = read('settings/EnginesTab.svelte');
+const SYSTEM = en.engine.apple;
+const GOOGLE = en.engine.google;
+let target: HTMLElement;
+const resultText = () =>
+  (target.querySelectorAll('textarea')[1] as HTMLTextAreaElement | undefined)?.value ?? null;
+const text = () => target.textContent ?? '';
+const progress = (engine: string, data: Record<string, unknown> = {}) =>
+  fire(EventTranslateProgress, {
+    engine,
+    request_id: lastRequest().request_id,
+    phase: 'started',
+    ...data,
+  });
 
 // Needles are assembled at run time so that this file itself never contains the literals the
 // criterion says must not appear anywhere under frontend/src.
@@ -30,23 +80,10 @@ function walk(d: string, out: string[] = []): string[] {
   return out;
 }
 
-// The body of `const <name> = onEvent(...)`, from its declaration to the closing `});` at the given
-// indent (the offClosing test below found its handler the same way). An assertion made on this slice
-// cannot be satisfied by code elsewhere in the file: the loose whole-file patterns this replaces
-// still matched with the behaviour they name deleted (issue #109, S rework).
-function handlerBody(src: string, name: string, indent: number): string {
-  const m = src.match(new RegExp(`const ${name} = onEvent\\([\\s\\S]*?\\n {${indent}}\\}\\);`));
-  expect(m, `${name} handler not found`).not.toBeNull();
-  return m![0];
-}
-// The body of `function <name>() {...}`, closed by the `}` at the given indent.
-function functionBody(src: string, name: string, indent: number): string {
-  const m = src.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n {${indent}}\\}`));
-  expect(m, `${name}() not found`).not.toBeNull();
-  return m![0];
-}
+beforeEach(() => autoTranslateOn.set(false));
 
 describe('no timer decides a translation is over (criterion 12)', () => {
+  // Source: retirement guard; a render cannot see that a deleted literal is absent from every file.
   it('neither the 15 s timer literal nor the old fallback predicate exists anywhere under frontend/src', () => {
     const offenders: string[] = [];
     for (const f of walk(resolve(dir, '..'))) {
@@ -58,98 +95,165 @@ describe('no timer decides a translation is over (criterion 12)', () => {
 });
 
 describe('translate window request lifecycle (criteria 12, 14)', () => {
-  it('doTranslate names the request itself and sends it as request_id', () => {
-    expect(translateWindow).toMatch(/requestId = newRequestID\(\)/);
-    expect(translateWindow).toMatch(/TranslateMulti\(\{[\s\S]*?request_id: requestId/);
+  it('names each request itself, sends it as request_id, and takes the results that carry it', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    const first = lastRequest().request_id;
+    expect(first).not.toBe('');
+    await fill('Hola otra vez');
+    expect(lastRequest().request_id).not.toBe(first);
+    await land('apple', 'Hello again');
+    expect(resultText()).toBe('Hello again');
   });
-  it('events from another request are ignored, for results and for progress', () => {
-    expect(handlerBody(translateWindow, 'offResult', 4)).toMatch(/if \(payload\.request_id !== requestId\) return;/);
-    expect(handlerBody(translateWindow, 'offProgress', 4)).toMatch(/payload\.request_id !== requestId\) return;/);
+
+  it('a result or a progress event of another request is ignored', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    fire('kai:translate:result', {
+      engine: 'apple',
+      request_id: 'another-request',
+      result: 'Not mine',
+      from: 'es',
+      to: 'en',
+    });
+    fire(EventTranslateProgress, {
+      engine: 'apple',
+      request_id: 'another-request',
+      phase: 'started',
+    });
+    await flush();
+    expect(resultText()).toBeNull();
+    expect(text()).toContain(en.common.loading);
+    expect(text()).not.toContain('Not mine');
   });
-  it('a rejected TranslateMulti closes the wait at once', () => {
-    expect(translateWindow).toMatch(
-      /console\.error\(t\('log\.translateRequestFailed'\), e\);[\s\S]{0,300}awaiting = false/,
+
+  it('a rejected TranslateMulti closes the wait at once', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    wails.translate.mockRejectedValueOnce(new Error('backend down'));
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    err.mockRestore();
+    expect(buttonLabelled(target, en.translate.cancel)).toBeNull();
+    expect(target.querySelector('.kai-loading-bar')).toBeNull();
+    expect((target.querySelector('button.u-btn--primary') as HTMLButtonElement).disabled).toBe(
+      false,
     );
   });
-  it('the Translate button reads the open request (awaiting), not the first-result loading flag', () => {
-    // Issue #208 adds "|| correcting" (the model is working, before the request opens).
-    expect(translateWindow).toMatch(/disabled=\{awaiting \|\| !input\.trim\(\)( \|\| correcting)?\}/);
-    expect(translateWindow).toMatch(/\{awaiting( \|\| correcting)? \? t\('common\.loading'\) : t\('translate\.button'\)\}/);
-    expect(translateWindow).not.toMatch(/disabled=\{loading \|\| !input\.trim\(\)\}/);
+
+  it('the progress line names the engine and the elapsed time, a part, and still-waiting; its clock stops when the request settles', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    progress('apple');
+    await flush();
+    expect(text()).toContain(
+      en.translate.workingOn.replace('{engine}', SYSTEM).replace('{time}', '00:00'),
+    );
+    await advance(3000);
+    expect(text()).toContain(
+      en.translate.workingOn.replace('{engine}', SYSTEM).replace('{time}', '00:03'),
+    );
+    await advance(30_000);
+    expect(text()).toContain(
+      en.translate.stillWaiting.replace('{engine}', SYSTEM).replace('{seconds}', '33'),
+    );
+    progress('apple', { phase: 'chunk', done: 1, total: 3 });
+    await flush();
+    expect(text()).toContain(en.translate.part.replace('{done}', '1').replace('{total}', '3'));
+    await land('google', 'Hello G');
+    await land('apple', 'Hello A');
+    // Nothing keeps ticking once the request is over: no interval or timer is left behind.
+    expect(vi.getTimerCount()).toBe(0);
   });
-  // Issue #211 loosens this on purpose: the Stop (the same Cancel control) may capture the request id
-  // before it ends the wait, so the id's local name is F's. The behaviour is pinned in mountedStop.test.ts.
-  it('the request-level Cancel cancels the whole request through the backend and only shows while the request is open', () => {
-    expect(translateWindow).toMatch(/CancelTranslate\(\w+, ''\)/);
-    // Issue #245 widens it to the correction too (`awaiting || correcting`); mountedCorrectionStop.test.ts
-    // pins that behaviour.
-    expect(translateWindow).toMatch(/\{#if awaiting( \|\| correcting)?\}[\s\S]{0,600}t\('translate\.cancel'\)/);
-  });
-  it('the active engine placeholder carries a per-engine Cancel', () => {
-    expect(translateWindow).toMatch(/CancelTranslate\(requestId, (activeEngine|[A-Za-z.]*[eE]ngine[A-Za-z.]*)\)/);
-    expect(translateWindow).toContain("t('translate.cancelEngine'");
-  });
-  it('the progress line comes from the pure progressLine and a 1 s interval that is cleared', () => {
-    expect(translateWindow).toContain('progressLine(');
-    expect(translateWindow).toContain("t('translate.workingOn'");
-    expect(translateWindow).toContain("t('translate.stillWaiting'");
-    expect(translateWindow).toContain("t('translate.part'");
-    expect(translateWindow).toMatch(/setInterval\([\s\S]*?1000\)/);
-    expect(translateWindow).toContain('clearInterval(');
-  });
-  it('closing the translate window does not cancel the request (D10)', () => {
-    // Any cancel path counts, not only the literal binding call: cancelRequest() and cancelEngine()
-    // reach the backend just the same.
-    expect(handlerBody(translateWindow, 'offClosing', 4)).not.toMatch(/CancelTranslate|cancelRequest|cancelEngine/);
+
+  it('closing the translate window does not cancel the request (D10)', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    fire(EventWindowClosing, 'translate');
+    await flush();
+    expect(wails.cancel).not.toHaveBeenCalled();
+    expect(buttonLabelled(target, en.translate.cancel)).not.toBeNull();
+    await land('apple', 'Hello');
+    expect(resultText()).toBe('Hello');
   });
 });
 
-describe('cancelled is not failed, on every surface (criterion 13)', () => {
-  // Issue #211 (#170 section 7) rewrites this on purpose: a stopped engine shows its previous result
-  // or the idle pane, so the window's cancelled pane branch and its cancelled-partial note can no
-  // longer be reached and are removed. "Cancelled" is now the Stop's toast (same key).
-  it('the translate pane has no cancelled branch and no cancelled-partial note; the Stop toast keeps the key', () => {
-    expect(translateWindow).not.toMatch(/pane === 'cancelled'/);
-    expect(translateWindow).not.toMatch(/activeResult\??\.cancelled/);
-    expect(translateWindow).toContain("t('translate.cancelled')");
-  });
-  it('the cancelled dot has its own tooltip copy', () => {
-    expect(translateWindow).toContain("t('translate.engineCancelled')");
-  });
-  it('TranslateCard shows a muted cancelled badge instead of the failed badge', () => {
-    const m = card.match(/\{#if [^}]*cancelled[^}]*\}([\s\S]*?)\{:else/);
-    expect(m, 'no tr.cancelled branch in TranslateCard').not.toBeNull();
-    expect(m![1]).toContain("t('screenshot.cancelled')");
-    expect(m![1]).not.toContain('--app-danger');
-    expect(m![1]).not.toContain('screenshot.translateFailed');
+describe('cancelled is not failed in the screenshot card (criterion 13)', () => {
+  it('TranslateCard shows a muted cancelled badge instead of the failed badge', async () => {
+    target = await mountComponent(TranslateCard, {
+      tr: { engine: 'google', from: 'es', to: 'en', result: '', cancelled: true } as never,
+    });
+    const badge = [...target.querySelectorAll('span')].find(
+      (s) => s.textContent?.trim() === en.screenshot.cancelled,
+    );
+    expect(badge, 'no cancelled badge').toBeTruthy();
+    expect(badge!.className).toContain('--app-muted');
+    expect(badge!.className).not.toContain('--app-danger');
+    expect(text()).not.toContain(en.screenshot.translateFailed);
   });
 });
 
 describe('screenshot window (criteria 11, 14, 16)', () => {
-  it('adopts its request id from its own pushes and ignores foreign progress events', () => {
-    expect(handlerBody(screenshotWindow, 'offProgress', 2)).toMatch(/payload\.request_id !== requestId\) return;/);
+  async function running() {
+    wails.windowName = 'screenshot';
+    target = await mountComponent(ScreenshotWindow);
+    fire(EventScreenshotOCR, {
+      image: 'data:image/png;base64,UFJFVklPVVM=',
+      text: 'Hola',
+      translations: [],
+      to: 'en',
+      error: '',
+      request_id: 'run-1',
+    });
+    await flush();
+  }
+
+  it('adopts its request id from its own pushes and ignores progress of any other request', async () => {
+    await running();
+    fire(EventTranslateProgress, {
+      engine: 'google',
+      request_id: 'translate-window',
+      phase: 'started',
+    });
+    await flush();
+    expect(text()).not.toContain(GOOGLE);
+    fire(EventTranslateProgress, { engine: 'google', request_id: 'run-1', phase: 'started' });
+    await flush();
+    expect(text()).toContain(GOOGLE);
+    expect(text()).toContain(en.screenshot.translating);
   });
-  it('has a per-engine Cancel and a Cancel-all control', () => {
-    expect(screenshotWindow).toMatch(/CancelTranslate\([^,)]+, [^')][^)]*\)/); // (requestId, engine)
-    expect(screenshotWindow).toMatch(/CancelTranslate\([^,)]+, ''\)/); // (requestId, '')
-    expect(screenshotWindow).toContain("t('translate.cancel'");
+
+  it("a pending engine's own Cancel cancels that engine of the run", async () => {
+    await running();
+    fire(EventTranslateProgress, { engine: 'google', request_id: 'run-1', phase: 'started' });
+    await flush();
+    await click(buttonLabelled(target, en.translate.cancel));
+    expect(wails.cancel).toHaveBeenCalledWith('run-1', 'google');
   });
-  it('closing the screenshot window also cancels its in-flight request', () => {
-    // The close handler abandons the run, and abandoning the run is what cancels it.
-    expect(handlerBody(screenshotWindow, 'offClosing', 2)).toMatch(/abandonRun\(\);/);
-    expect(functionBody(screenshotWindow, 'abandonRun', 2)).toMatch(/CancelTranslate\(requestId, ''\)/);
+
+  it('closing the screenshot window cancels its in-flight run; another window closing does not', async () => {
+    await running();
+    fire(EventWindowClosing, 'translate');
+    await flush();
+    expect(wails.cancel).not.toHaveBeenCalled();
+    fire(EventWindowClosing, 'screenshot');
+    await flush();
+    expect(wails.cancel).toHaveBeenCalledWith('run-1', '');
   });
 });
 
 describe('LLM timeout setting removed (criterion 3)', () => {
+  const enginesTab = () => readFileSync(resolve(dir, 'settings/EnginesTab.svelte'), 'utf8');
+  // Source: retirement guard; a render cannot see that a deleted widget's state is gone.
   it('EnginesTab has no llm_timeout widget and no llmTimeoutSec state', () => {
-    expect(enginesTab).not.toContain('llm_timeout');
-    expect(enginesTab).not.toContain('llmTimeoutSec');
+    expect(enginesTab()).not.toContain('llm_timeout');
+    expect(enginesTab()).not.toContain('llmTimeoutSec');
   });
   it('the catalogs drop both llm_timeout strings', () => {
     const flat = (o: unknown, p = ''): string[] =>
       o && typeof o === 'object'
-        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
+        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+            flat(v, p ? `${p}.${k}` : k),
+          )
         : [p];
     for (const cat of [en, zh]) {
       expect(flat(cat).filter((k) => k.endsWith('llm_timeout'))).toEqual([]);
@@ -161,14 +265,18 @@ describe('LLM timeout setting removed (criterion 3)', () => {
 // the OCR timeout field goes from Settings > Engines (both OCR engines' schemas lose the ocr_timeout
 // widget in Go, internal/engine/ocr_timeout_removed_test.go) and its two strings go with it.
 describe('OCR timeout setting removed (#245)', () => {
+  // Source: retirement guard; a render cannot see that a deleted widget's state is gone.
   it('EnginesTab has no ocr_timeout widget and no ocrTimeoutSec state', () => {
+    const enginesTab = readFileSync(resolve(dir, 'settings/EnginesTab.svelte'), 'utf8');
     expect(enginesTab).not.toContain('ocr_timeout');
     expect(enginesTab).not.toContain('ocrTimeoutSec');
   });
   it('the catalogs drop both OCR timeout strings', () => {
     const flat = (o: unknown, p = ''): string[] =>
       o && typeof o === 'object'
-        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
+        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+            flat(v, p ? `${p}.${k}` : k),
+          )
         : [p];
     for (const cat of [en, zh]) {
       expect(flat(cat).filter((k) => /engineOcrTimeout/.test(k))).toEqual([]);
@@ -211,7 +319,6 @@ describe('i18n copy for the new surface (criterion 17)', () => {
 
 describe('events mirror (criterion 10)', () => {
   it('utils/events.ts mirrors the progress event name', () => {
-    const src = readFileSync(resolve(dir, '../utils/events.ts'), 'utf8');
-    expect(src).toMatch(/export const EventTranslateProgress = 'kai:translate:progress'/);
+    expect(EventTranslateProgress).toBe('kai:translate:progress');
   });
 });

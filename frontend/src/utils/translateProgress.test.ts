@@ -33,6 +33,7 @@ describe('newRequestID', () => {
     }
     expect(seen.size).toBe(2000);
   });
+  // Runtime half runs with crypto removed; source half is a purity guard (no import a run could miss).
   it('has no crypto dependency (works when globalThis.crypto is absent)', () => {
     const saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
     Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
@@ -184,6 +185,7 @@ describe('time remaining (issue #10)', () => {
 });
 
 describe('module hygiene', () => {
+  // Source: purity guard; a render cannot see what a module imports.
   it('is pure: no wails runtime, bindings, DOM or timers', () => {
     const src = readFileSync(resolve(__dirname, 'translateProgress.ts'), 'utf8');
     expect(src).not.toMatch(/@wailsio|bindings\/|localStorage|setTimeout|setInterval|document\./);

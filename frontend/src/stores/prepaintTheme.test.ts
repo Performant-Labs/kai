@@ -51,6 +51,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe.each(PAGES)('%s', (page) => {
+  // Source: prepaint page structure; the order of tags in <head> is what runs before the first paint, and a mounted component has no <head>.
   it('has an inline script in <head> before the module script', () => {
     const html = read(page);
     const inline = html.search(/<script(?![^>]*\bsrc=)(?![^>]*type="module")/);
@@ -60,6 +61,7 @@ describe.each(PAGES)('%s', (page) => {
     expect(inline).toBeLessThan(html.indexOf('</head>'));
   });
 
+  // Source: prepaint page structure; the <head> style applies before any script, which no render can show.
   it('has a background style in <head>', () => {
     const head = read(page).slice(0, read(page).indexOf('</head>'));
     expect(head).toMatch(/<style>[\s\S]*background[\s\S]*<\/style>/);

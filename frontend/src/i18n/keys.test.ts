@@ -20,26 +20,31 @@ function flatten(obj: unknown, prefix = ''): string[] {
 }
 
 describe('neutral Dict type source', () => {
+  // Source: i18n key coverage; keys.ts is type-only and erased at run time.
   it('provides frontend/src/i18n/keys.ts exporting the Dict type', () => {
     expect(existsSync(resolve(dir, 'keys.ts'))).toBe(true);
     expect(read('keys.ts')).toMatch(/export\s+(type|interface)\s+Dict\b/);
   });
 
+  // Source: import-direction guard; a type-only import is erased at run time.
   it('keys.ts is a pure contract: no value imports of a catalog', () => {
     expect(existsSync(resolve(dir, 'keys.ts'))).toBe(true);
     expect(read('keys.ts')).not.toMatch(/from\s+['"]\.\/(en-US|zh-CN)/);
   });
 
+  // Source: retirement guard on a type; types are erased at run time.
   it('zh-CN.ts no longer exports the Dict type', () => {
     expect(read('zh-CN.ts')).not.toMatch(/export\s+type\s+Dict\b/);
   });
 
+  // Source: import-direction guard; a type-only import is erased at run time.
   it('en-US.ts and zh-CN.ts both take Dict from ./keys, not from each other', () => {
     expect(read('en-US.ts')).toMatch(/from\s+['"]\.\/keys(\.ts)?['"]/);
     expect(read('en-US.ts')).not.toMatch(/from\s+['"]\.\/zh-CN/);
     expect(read('zh-CN.ts')).toMatch(/from\s+['"]\.\/keys(\.ts)?['"]/);
   });
 
+  // Source: import-direction guard; a type-only import is erased at run time.
   it('index.svelte.ts imports Dict from ./keys', () => {
     const src = read('index.svelte.ts');
     expect(src).toMatch(/from\s+['"]\.\/keys(\.ts)?['"]/);

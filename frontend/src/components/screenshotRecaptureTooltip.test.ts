@@ -1,34 +1,66 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { en } from '../i18n/en-US.ts';
 import { zh } from '../i18n/zh-CN.ts';
 
-// Issue #173 item 6, added in response to a PR review finding: the recapture button's
-// descriptive tooltip (title={t('screenshot.recaptureHint')}) had no test pinning the
-// binding — tooltipLength.test.ts only checks the copy's word count, so removing the
-// `title` attribute entirely would leave every existing test green. No Svelte render
-// harness exists (#78), so this reads the component source, like sourceUndo.test.ts /
-// translateWindowGear.test.ts.
+// Issue #173 item 6, added in response to a PR review finding: the recapture button's descriptive
+// tooltip (screenshot.recaptureHint) had no test pinning it; tooltipLength.test.ts only checks the
+// copy's word count. Issue #139: the REAL ScreenshotWindow is mounted with a capture on screen, and
+// only the Wails boundary is faked (testing/wailsHarness.ts).
 
-const src = readFileSync(resolve(__dirname, 'ScreenshotWindow.svelte'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-// The <button ...> opening tag through its closing </button> that calls onclick={recapture}.
-function recaptureButton(): string | null {
-  for (const m of src.matchAll(/<button[\s\S]*?<\/button>/g)) {
-    if (m[0].includes('onclick={recapture}')) return m[0];
-  }
-  return null;
+import ScreenshotWindow from './ScreenshotWindow.svelte';
+import { EventScreenshotOCR, EventScreenshotRecapture } from '../utils/events';
+import {
+  buttonLabelled,
+  click,
+  fire,
+  flush,
+  mountComponent,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
+
+useWailsHarness('screenshot');
+
+async function recaptureButton(): Promise<HTMLButtonElement | null> {
+  const target = await mountComponent(ScreenshotWindow);
+  fire(EventScreenshotOCR, {
+    image: 'data:image/png;base64,UFJFVklPVVM=',
+    text: 'Hola',
+    translations: [],
+    to: 'en',
+    error: '',
+    request_id: 'r1',
+  });
+  await flush();
+  return buttonLabelled(target, en.screenshot.recapture);
 }
 
 describe('screenshot recapture button tooltip (issue #173)', () => {
-  it('exists and is titled with the descriptive screenshot.recaptureHint key, not the bare label', () => {
-    const btn = recaptureButton();
-    expect(btn, 'a <button onclick={recapture}> not found').not.toBeNull();
-    expect(btn).toMatch(/title=\{t\('screenshot\.recaptureHint'\)\}/);
-    // The visible label stays the short screenshot.recapture key — recaptureHint must not
-    // also be used as the button's text, or the button would show a full sentence.
-    expect(btn).toContain(`{t('screenshot.recapture')}`);
+  it('shows the short label, carries the descriptive recaptureHint as its title, and recaptures', async () => {
+    const btn = await recaptureButton();
+    expect(btn, 'no button labelled screenshot.recapture').not.toBeNull();
+    // The visible label stays the short key; the hint is the tooltip, never the button's text.
+    expect(btn!.textContent?.trim()).toBe(en.screenshot.recapture);
+    expect(btn!.getAttribute('title')).toBe(en.screenshot.recaptureHint);
+    await click(btn);
+    expect(wails.emit).toHaveBeenCalledWith(EventScreenshotRecapture, undefined);
   });
 
   it('recaptureHint is non-empty and distinct from the short recapture label, in both locales', () => {

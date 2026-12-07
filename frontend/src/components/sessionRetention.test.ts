@@ -1,148 +1,192 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { en } from '../i18n/en-US.ts';
 
-// Issue #81: idle pane + retained session. No Svelte render harness (#28), so this pins the
-// contract from the component source, in the style of swapWindow.test.ts.
+// Issue #81: idle pane + retained session. Issue #139: the REAL window is mounted on real
+// localStorage; only the Wails boundary is faked (testing/wailsHarness.ts). The validation rules of
+// a stored session are pinned in utils/translateSession.test.ts.
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-function fnBody(name: string): string {
-  const start = src.indexOf(`function ${name}(`);
-  expect(start, `${name} not found`).toBeGreaterThan(-1);
-  const ends = [src.indexOf('\n  function ', start + 1), src.indexOf('\n  async function ', start + 1)].filter(
-    (i) => i > -1,
-  );
-  return src.slice(start, ends.length ? Math.min(...ends) : undefined);
-}
+import TranslateWindow from './TranslateWindow.svelte';
+import { autoTranslateOn } from '../stores/autoTranslate';
+import { EventWindowClosing } from '../utils/events';
+import {
+  buttonLabelled,
+  click,
+  fill,
+  fire,
+  flush,
+  land,
+  mountComponent,
+  pick,
+  useWailsHarness,
+  wails,
+} from './testing/wailsHarness';
 
-/** The EventWindowClosing handler's body (from its onEvent call to the matching `});`). */
-function closingHandler(): string {
-  const start = src.indexOf('onEvent(EventWindowClosing');
-  expect(start, 'closing handler not found').toBeGreaterThan(-1);
-  const end = src.indexOf('\n    });', start);
-  expect(end).toBeGreaterThan(start);
-  return src.slice(start, end);
-}
+useWailsHarness();
 
-/** The translate-window branch: everything after the `name !== WindowTranslate` guard. */
-function afterTranslateGuard(): string {
-  const h = closingHandler();
-  const i = h.indexOf('name !== WindowTranslate');
-  expect(i, 'WindowTranslate guard not found').toBeGreaterThan(-1);
-  return h.slice(i);
+const KEY = 'kai:translate:session';
+const SYSTEM = en.engine.apple;
+let target: HTMLElement;
+const source = () => target.querySelectorAll('textarea')[0] as HTMLTextAreaElement;
+const resultText = () =>
+  (target.querySelectorAll('textarea')[1] as HTMLTextAreaElement | undefined)?.value ?? null;
+const fromSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.from}"]`) as HTMLSelectElement;
+const toSel = () =>
+  target.querySelector(`select[aria-label="${en.translate.to}"]`) as HTMLSelectElement;
+const stored = () => JSON.parse(localStorage.getItem(KEY) ?? 'null');
+const dot = (name: string) =>
+  target.querySelector(`span[aria-label^="${name}"]`)?.getAttribute('aria-label') ?? null;
+const close = async (name: string) => {
+  fire(EventWindowClosing, name);
+  await flush();
+};
+const editResult = async (value: string) => {
+  const r = target.querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+  r.value = value;
+  r.dispatchEvent(new Event('change', { bubbles: true }));
+  await flush();
+};
+
+beforeEach(() => autoTranslateOn.set(false));
+
+async function translated() {
+  target = await mountComponent(TranslateWindow);
+  await fill('Hola');
+  await land('google', 'Hello G');
+  await land('apple', 'Hello A');
 }
 
 describe('closing the translate window retains the session', () => {
-  it('keeps the WindowSettings pin branch and the WindowTranslate guard', () => {
-    const h = closingHandler();
-    expect(h).toContain('name === WindowSettings');
-    expect(h).toMatch(/if\s*\(\s*name\s*!==\s*WindowTranslate\s*\)\s*return/);
+  it('keeps the text, the results, a manual edit and the languages', async () => {
+    await translated();
+    await editResult('Hello, edited');
+    await close('translate');
+    expect(source().value).toBe('Hola');
+    expect(resultText()).toBe('Hello, edited');
+    expect([fromSel().value, toSel().value]).toEqual(['es', 'en']);
+    expect(stored()).toMatchObject({ input: 'Hola', requested: true, requestedTo: 'en' });
   });
 
-  it('no longer clears input / results / edited on close', () => {
-    const tail = afterTranslateGuard();
-    expect(tail).not.toMatch(/\binput\s*=/);
-    expect(tail).not.toMatch(/\bresults\s*=/);
-    expect(tail).not.toMatch(/\bedited\s*=/);
-  });
-
-  it('no code path resets fromLang / toLang on close', () => {
-    expect(closingHandler()).not.toMatch(/\b(fromLang|toLang)\s*=/);
-  });
-});
-
-describe('session retention wiring', () => {
-  it('uses the persisted store with the session key and validates via restoreSession', () => {
-    expect(src).toMatch(/persisted<TranslateSession>\(\s*'kai:translate:session'\s*,\s*emptySession\(\)\s*\)/);
-    expect(src).toContain('restoreSession(');
-    expect(src).toContain("from '../utils/translateSession.ts'");
-  });
-
-  it('does not touch localStorage directly for the session', () => {
-    expect(src).toContain('persisted<TranslateSession>');
-    // the key appears once, as the persisted store's key
-    expect(src.match(/kai:translate:session/g)?.length).toBe(1);
-    // the only raw localStorage calls are the pre-existing #39 pin migration
-    for (const m of src.matchAll(/localStorage\s*\.\s*\w+\(([^)]*)\)/g)) {
-      expect(m[1]).not.toMatch(/session/i);
-    }
-  });
-
-  it('writes the session back from an $effect over input, results, requestedTo and requested', () => {
-    const effects = [...src.matchAll(/\$effect\(\(\)\s*=>\s*\{([\s\S]*?)\n {2}\}\);/g)].map((x) => x[1]);
-    const writer = effects.find((b) => /sessionStore\.set\(|\$sessionStore\s*=/.test(b));
-    expect(writer, 'no $effect writes the session store').toBeDefined();
-    for (const f of ['input', 'results', 'requestedTo', 'requested']) {
-      expect(writer!, `effect does not include ${f}`).toMatch(new RegExp(`\\b${f}\\b`));
-    }
-  });
-
-  it('never persists loading or edited', () => {
-    const effects = [...src.matchAll(/\$effect\(\(\)\s*=>\s*\{([\s\S]*?)\n {2}\}\);/g)].map((x) => x[1]);
-    const writer = effects.find((b) => /sessionStore\.set\(|\$sessionStore\s*=/.test(b)) ?? '';
-    expect(writer, 'no $effect writes the session store').not.toBe('');
-    expect(writer).not.toMatch(/\bloading\b/);
-    expect(writer).not.toMatch(/\bedited\b/);
+  it('closing Settings or History puts the pin back; another window closing changes nothing here', async () => {
+    await translated();
+    wails.setAlwaysOnTop.mockClear();
+    await close('settings');
+    expect(wails.setAlwaysOnTop).toHaveBeenCalledTimes(1);
+    await close('history');
+    expect(wails.setAlwaysOnTop).toHaveBeenCalledTimes(2);
+    await close('screenshot');
+    expect(wails.setAlwaysOnTop).toHaveBeenCalledTimes(2);
+    expect(source().value).toBe('Hola');
+    expect(resultText()).toBe('Hello A');
   });
 });
 
-describe('requested flag and Clear', () => {
-  it('doTranslate sets requested = true', () => {
-    expect(fnBody('doTranslate')).toMatch(/\brequested\s*=\s*true/);
+describe('session retention', () => {
+  it('a stored session is shown when the window opens', async () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        input: 'Hola',
+        results: { apple: { engine: 'apple', result: 'Hello', from: 'es', to: 'en' } },
+        requestedTo: 'en',
+        requested: true,
+      }),
+    );
+    target = await mountComponent(TranslateWindow);
+    expect(source().value).toBe('Hola');
+    expect(resultText()).toBe('Hello');
   });
 
-  it('clearInput resets requested, input, results and edited', () => {
-    const b = fnBody('clearInput');
-    expect(b).toMatch(/\brequested\s*=\s*false/);
-    expect(b).toMatch(/setSource\(\s*''\s*,\s*'program'\s*\)/);
-    expect(b).toMatch(/\bresults\s*=\s*\{\}/);
-    expect(b).toMatch(/\bedited\s*=\s*new Map/);
+  it('a stored value that is not a valid session opens the empty, idle window', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ input: 42, results: 'x' }));
+    target = await mountComponent(TranslateWindow);
+    expect(source().value).toBe('');
+    expect(resultText()).toBeNull();
+    expect((target.textContent ?? '').includes(en.translate.failed)).toBe(false);
   });
 
-  it('EventInputFill still replaces the text and translates', () => {
-    const i = src.indexOf('onEvent(EventInputFill');
-    expect(i).toBeGreaterThan(-1);
-    const body = src.slice(i, src.indexOf('\n    });', i));
-    expect(body).toMatch(/setSource\(\s*text\s*,\s*'program'\s*\)/);
-    // Since #200 the fill translates through the switch-aware wrapper, which calls doTranslate.
-    expect(body).toMatch(/translateWithSwitch\(\s*fill\.source\s*\)/);
+  it('stores the text, the results, the requested target and the marker, under its key, as they change', async () => {
+    await translated();
+    const s = stored();
+    expect(Object.keys(s).sort()).toEqual(['input', 'requested', 'requestedTo', 'results']);
+    expect(s.input).toBe('Hola');
+    expect(s.requestedTo).toBe('en');
+    expect(s.requested).toBe(true);
+    expect(s.results.apple.result).toBe('Hello A');
+    expect(s.results.google.result).toBe('Hello G');
+  });
+
+  it('never stores the loading state or a manual edit', async () => {
+    target = await mountComponent(TranslateWindow);
+    await fill('Hola');
+    expect(Object.keys(stored()).sort()).toEqual(['input', 'requested', 'requestedTo', 'results']);
+    await land('google', 'Hello G');
+    await land('apple', 'Hello A');
+    await editResult('Hello, edited');
+    expect(stored().results.apple.result).toBe('Hello A');
+    expect(JSON.stringify(stored())).not.toContain('edited');
   });
 });
 
-describe('result pane chain', () => {
-  it('imports and uses paneState', () => {
-    expect(src).toMatch(/import\s*\{[^}]*\bpaneState\b[^}]*\}\s*from '\.\.\/utils\/resultPane\.ts'/);
-    expect(src).toMatch(/paneState\(/);
+describe('the request marker and Clear', () => {
+  it('a fill replaces the text, translates it and marks the session requested', async () => {
+    target = await mountComponent(TranslateWindow);
+    expect(stored().requested).toBe(false);
+    await fill('Hola');
+    expect(source().value).toBe('Hola');
+    expect(wails.translate).toHaveBeenCalledTimes(1);
+    expect(stored().requested).toBe(true);
   });
 
-  it('the failure headline is rendered only in the failed branch, never as an unconditional else', () => {
-    // #96: the generic copy lives in failureMessage; the branch renders failure.headline.
-    const idx = src.indexOf('failure.headline');
-    expect(idx).toBeGreaterThan(-1);
-    const before = src.slice(Math.max(0, idx - 900), idx);
-    // the nearest preceding branch marker must be a paneState 'failed' test, not a bare {:else}
-    const markers = [...before.matchAll(/\{:else if[^}]*\}|\{:else\}|\{#if[^}]*\}/g)];
-    const last = markers[markers.length - 1]?.[0] ?? '';
-    expect(last).toMatch(/failed/);
+  it('Clear resets the text, the results, the requested target and the marker, and the pane is idle', async () => {
+    await translated();
+    await editResult('Hello, edited');
+    await click(buttonLabelled(target, en.translate.clearInput));
+    expect(source().value).toBe('');
+    expect(resultText()).toBeNull();
+    expect(stored()).toEqual({ input: '', results: {}, requestedTo: '', requested: false });
+    expect(dot(SYSTEM)).toBe(SYSTEM);
   });
 
-  it('passes requested to the status dots', () => {
-    expect(src).toMatch(/statusDots\([^)]*requested[^)]*\)/);
+  it('a window that was never asked to translate shows no failure and idle dots', async () => {
+    target = await mountComponent(TranslateWindow);
+    expect((target.textContent ?? '').includes(en.translate.failed)).toBe(false);
+    expect(dot(SYSTEM)).toBe(SYSTEM);
   });
 });
 
-describe('languages are retained (unchanged mechanism)', () => {
-  it('loadDefaults restores fromLang/toLang from default_from/default_to and runs on mount', () => {
-    const b = fnBody('loadDefaults');
-    expect(b).toMatch(/fromLang\s*=\s*cfg\.default_from/);
-    expect(b).toMatch(/toLang\s*=\s*cfg\.default_to/);
-    expect(src).toMatch(/Promise\.all\(\[\s*loadDefaults\(\)/);
+describe('languages are retained (through the settings file)', () => {
+  it('the window opens on the saved default_from / default_to', async () => {
+    wails.config = { ...wails.config, default_from: 'en', default_to: 'es' };
+    target = await mountComponent(TranslateWindow);
+    expect([fromSel().value, toSel().value]).toEqual(['en', 'es']);
   });
 
-  it('persistLangs saves both languages to default_from/default_to', () => {
-    const b = fnBody('persistLangs');
-    expect(b).toMatch(/default_from:\s*fromLang/);
-    expect(b).toMatch(/default_to:\s*toLang/);
+  it('a picked language saves both languages to default_from / default_to, keeping the rest', async () => {
+    target = await mountComponent(TranslateWindow);
+    await pick(fromSel(), 'auto');
+    expect(wails.saveConfig).toHaveBeenCalledTimes(1);
+    expect(wails.saveConfig.mock.calls[0][0]).toMatchObject({
+      default_from: 'auto',
+      default_to: 'en',
+      default_engine: 'apple',
+    });
   });
 });

@@ -1,59 +1,59 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { en } from '../i18n/en-US.ts';
 
-// Issue #165, item 6 (Tester, RED; re-investigated after a wrong first guess at #lang-sel — the
-// principal clarified "System" is the target-side ENGINE dropdown, not a language picker:
-// `t('engine.apple')` displays the on-device engine as "System").
-//
-// Root cause (verified against the actual built CSS, `pnpm --dir frontend run build:dev` then
-// grepping dist/assets/service-*.css for `@layer`): `.u-select` (app.css, `@layer components`)
-// reserves `padding-right: 2.25rem` for its custom dropdown-arrow icon
-// (`background-position: right .75rem center`). Tailwind v4 emits `@layer properties, theme,
-// base, components, utilities;` — utilities always cascade-wins over components regardless of
-// source order — so a plain Tailwind `px-3` utility (`padding-inline: .75rem`, i.e. both sides)
-// on the same element collapsed that reserved padding to .75rem, letting option text (including
-// "System") sit under the arrow: the "out of proportion" dropdown. Fix: `pl-3` (left only)
-// instead of `px-3`, leaving `.u-select`'s own right padding uncontested.
+// Issue #165, item 6: the result-pane engine dropdown ("System" is the on-device engine,
+// `t('engine.apple')`) was "out of proportion". Root cause (verified against the built CSS):
+// `.u-select` (app.css, `@layer components`) reserves `padding-right: 2.25rem` for its dropdown
+// arrow, and Tailwind v4's utilities layer always wins over the components layer, so a `px-3`
+// utility on the same element (padding-inline, both sides) collapsed that reserved padding and let
+// "System" sit under the arrow. Fix: `pl-3` (left only). Issue #139: the classes are read off the
+// REAL rendered select; the CSS rule stays a source check.
 
-const src = readFileSync(resolve(__dirname, 'TranslateWindow.svelte'), 'utf8');
-const css = readFileSync(resolve(__dirname, '../app.css'), 'utf8');
+vi.mock('@wailsio/runtime', async () => (await import('./testing/wailsHarness')).runtimeModule());
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/translatewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).translateWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/configwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).configWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/enginewrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).engineWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/langprefwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).langprefWrapperModule(),
+);
+vi.mock('@bindings/cnb.cool/dtapp/kai/internal/service/windowwrapper.ts', async () =>
+  (await import('./testing/wailsHarness')).windowWrapperModule(),
+);
 
-/** Every opening `<select …>` tag; a `>` inside `{…}` (an `=>`) does not end the tag. */
-function selectTags(): string[] {
-  const tags: string[] = [];
-  let at = src.indexOf('<select');
-  while (at > -1) {
-    let depth = 0;
-    let end = at;
-    for (; end < src.length; end++) {
-      const c = src[end];
-      if (c === '{') depth++;
-      else if (c === '}') depth--;
-      else if (c === '>' && depth === 0) break;
-    }
-    tags.push(src.slice(at, end + 1));
-    at = src.indexOf('<select', end);
-  }
-  return tags;
-}
+import TranslateWindow from './TranslateWindow.svelte';
+import { mountComponent, useWailsHarness } from './testing/wailsHarness';
 
-function engineSelectTag(): string {
-  const tag = selectTags().find((t) => t.includes('u-engine-select'));
-  expect(tag, 'the u-engine-select <select> was not found').toBeDefined();
-  return tag!;
+useWailsHarness();
+
+async function engineSelect(): Promise<HTMLSelectElement> {
+  const target = await mountComponent(TranslateWindow);
+  const select = target.querySelector(
+    `select[aria-label="${en.translate.engineActive}"]`,
+  ) as HTMLSelectElement | null;
+  expect(select, 'the result-pane engine select was not rendered').not.toBeNull();
+  return select!;
 }
 
 describe('the result-pane engine dropdown ("System" + whichever engines are enabled) is not squeezed under its arrow (issue #165)', () => {
-  it('no longer carries a px-3 utility that would collapse u-select’s reserved arrow padding', () => {
-    expect(engineSelectTag()).not.toMatch(/\bpx-3\b/);
+  it('carries u-select and its own left padding (pl-3), never px-3, which would collapse the arrow padding', async () => {
+    const classes = (await engineSelect()).classList;
+    expect(classes.contains('u-select')).toBe(true);
+    expect(classes.contains('pl-3')).toBe(true);
+    expect(classes.contains('px-3')).toBe(false);
   });
 
-  it('supplies its own left padding (pl-3), leaving the right side to u-select', () => {
-    expect(engineSelectTag()).toMatch(/\bpl-3\b/);
-  });
-
+  // Source: a CSS rule's value. jsdom does not apply app.css or compute the @layer cascade, so a
+  // render cannot see the padding the arrow needs.
   it('app.css still reserves padding-right: 2.25rem on .u-select for the arrow icon', () => {
+    const css = readFileSync(resolve(__dirname, '../app.css'), 'utf8');
     const m = css.match(/\.u-select\s*\{([^}]*)\}/);
     expect(m, '.u-select rule not found in app.css').not.toBeNull();
     expect(m![1]).toMatch(/padding-right:\s*2\.25rem/);
