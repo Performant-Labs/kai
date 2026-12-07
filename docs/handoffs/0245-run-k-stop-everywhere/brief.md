@@ -57,6 +57,57 @@ uiSurface is true. U follows `docs/ui-walkthrough.md`: a temp `HOME`, `go build 
 - `HistoryList.svelte` and `resultPane.ts` (run J just changed them) beyond what a signature change strictly needs.
 - Settings UI for timeouts: the OCR `TimeoutSec` field stays as it is.
 
+## Amendment 1 (after A's BLOCK, `handoff-A.md`)
+
+This amendment wins over anything above it that disagrees. It takes every BLOCK finding and the warns into the brief.
+
+**Decisions:**
+- **Vision cancel: option (a).** Vision OCR gets #111's Swift cancel seam: a token-taking `kai_ocr` form and a cancel entry, the Go side run through `engine.runCancellable` with `BridgeErrCancelled`, as a separate symbol so an older dylib falls back to today's `KaiOCR`. Do not hand-roll a goroutine-and-select in the engine.
+- **The stored and seeded OCR `timeout_sec:60` is not a user choice.** Follow ADR-0001 and #109's precedent (`internal/engine/llm_timeout_removed_test.go`):
+  - the OCR timeout setting goes from both OCR engines' schemas (the `ocr_timeout` widget) and from `EnginesTab.svelte`;
+  - `parseOCRExtra` no longer fills `DefaultOCRTimeoutSec`; that constant goes;
+  - a `timeout_sec` an older version stored is left in the row and ignored, not migrated;
+  - the seeded vision Extra no longer writes `timeout_sec`.
+  This replaces the earlier bullet that kept a user-set `TimeoutSec`.
+- **Correction's Swift wait goes too.** `CORRECT_WAIT_SECONDS = 45` (`apple_correct.swift`) is removed, and the Apple corrector gets the same token-plus-cancel entry as translation and OCR, so a Stop ends the Swift task.
+- **One cancel entry point: reuse `CancelTranslate(requestID, "")`.** No new cancel binding and no second registry. Update the doc comments that say "translation request" (`service.go` about 706, `internal/service/translate_wrapper.go` about 127) to name every registry request.
+
+**Replacements for Done-when items:**
+1. **Capture and OCR** (replaces the first bullet of item 1):
+   - OCR runs under the screenshot request's own context. `ScreenshotTranslate` already opens its request before OCR, and the window adopts the id from the image push and cancels it from `cancelAll`/`abandonRun`. Pass `ar.ctx` through `TriggerOcr` -> `ocrWithEngine` -> `Recognize` instead of `context.Background()`.
+   - Capture has no window. Its stop is the native picker's Esc. The 30 s `WithTimeout` at `service.go` about 782 becomes a context with no deadline. The request still opens only after the region is chosen, so the supersede rule in `requests.go` is unchanged.
+   - A picker Esc is classified as cancelled through an engine sentinel next to `ErrEmptyImage` in `CaptureRegion`. It is logged `outcome=cancelled` through `activity_log.go`, not as `log.screenshot_capture_region_failed` at Error.
+   - `ScreenshotOCR(engineName)` and the `Ocr` binding have no window that can hold an id. They get only the no-fixed-deadline change, with no registry entry and no cancel-by-id test.
+   - A cancel is decided from `context.Cause` before any failure branch, as `RetranslateWithContext` does. A cancelled OCR pushes nothing and returns no error; the window has already shown the toast and restored its result.
+2. **Correction contract** (replaces "`CorrectSource` takes a request id (or returns one before it blocks)"):
+   - `CorrectionRequest` (`internal/model/model.go`) gains `RequestID`, and a new status `CorrectionCancelled = "cancelled"` means "do not translate". Update the model comment that says every other value means translate the text as it came.
+   - Copy `RetranslateWithContext` and `BackTranslate`: a default id from `newRequestID()`, its own session constant (`sessionCorrect`, with the "must not collide" comments updated), one run with `defer requests.finish`, the cause decided before the error branch, `logEngineEnded`, and status `cancelled`.
+   - The window holds a `correctRequestId` from `newRequestID()`, as it holds `backRequestId`. `stopRequest` and the Esc guard widen from `awaiting` to `awaiting || correcting`.
+   - The stop-the-flow rule lives in `frontend/src/components/sourceSwitchFlow.ts`, the one owner of correct -> switch -> translate, not in a flag in `TranslateWindow.svelte`.
+3. **Fixed limits** (replaces the `ocrWithEngine` bullet and widens the search):
+   - Remove the deadline at the engine layer where it is resolved: `parseOCRExtra`/`DefaultOCRTimeoutSec` (`internal/engine/engine.go`), both engines' `ocrOptions`, Tesseract's own `timeoutSec+10` deadline (`ocr_tesseract.go` about 156-162), and the timeout sent to Swift's OCR semaphore wait (`apple_ocr.swift` about 259).
+   - Search `internal/translate`, `internal/engine` and `pkg/swiftbridge` for any other fixed limit on a user request path. List each one in the handoff.
+4. **Activity log:** use `logEngineEnded(name, ar, cause)` for OCR (the run name is the OCR engine) and for correction. For a capture cancel, which has no `ar`, use `logEngineResult` with an id from `newRequestID()`. Add no new `slog` line. A cancelled OCR or correction has no `logRequest` line, consistent with context and back translation.
+5. **Tests:**
+   - Put the no-deadline tests at the engine seam: Tesseract's ctx has no deadline when Extra has no timeout, Vision sends the bridge no fixed wait, and a stored `timeout_sec` is ignored (as in #109's test).
+   - Add bridge source tests for the new Swift symbols and the nil-symbol fallback, following #111's.
+   - `correct_test.go` about 359 pins the 30 s path that this run removes. It is replaced by the cancel and no-deadline tests, and the test-only `Service.correctTimeout` field goes with `correctTimeoutOrDefault`.
+6. **Changelog:** the Changed line says that every fixed limit on screenshot, OCR and correction requests is gone, including the OCR timeout setting.
+
+**Files:** these are added to **In**:
+- `internal/model/model.go`;
+- `internal/engine/engine.go`, `internal/engine/ocr_vision_darwin.go`, `internal/engine/apple_cancel.go` (if extended), and the Apple corrector's engine file;
+- `pkg/swiftbridge/load.go`, `pkg/swiftbridge/load_other.go`, `pkg/swiftbridge/bridge_errors.go`, `pkg/swiftbridge/internal/swift/apple_ocr.swift`, `pkg/swiftbridge/internal/swift/apple_correct.swift`, and the bridge source tests;
+- `internal/service/translate_wrapper.go`;
+- `frontend/src/components/sourceSwitchFlow.ts`, and `frontend/src/utils/sourceCorrection.ts` if touched;
+- `frontend/src/components/settings/EnginesTab.svelte` (only to remove the OCR timeout field);
+- `main.go` only if a hotkey call site's signature changes;
+- all of these with their tests.
+
+The **Out** line "Settings UI for timeouts: the OCR `TimeoutSec` field stays as it is" is struck.
+
+**Housekeeping:** `ireframe.html` in this directory was a truncated stray copy of `wireframe.html`. It is removed in this amendment.
+
 ## PR keywords
 
 `Closes #232`, `Closes #129`, `Closes #245`, `Refs #243`, `Refs #163`.
