@@ -207,7 +207,7 @@
   // began on before the second press lands. Bookkeeping only, so a plain let (like loadToken).
   let pressBeganOnButton = false;
 
-  function onButton(e: Event): boolean {
+  function isFromButton(e: Event): boolean {
     return e.target instanceof Element && e.target.closest('button') !== null;
   }
 
@@ -219,7 +219,7 @@
   function onRowDblclick(e: MouseEvent, item: HistoryRow) {
     const began = pressBeganOnButton;
     pressBeganOnButton = false;
-    if (began || onButton(e)) return;
+    if (began || isFromButton(e)) return;
     use(item);
   }
 
@@ -228,10 +228,10 @@
   // that press does not select (a drag still selects, for copying part of a row).
   function onRowMousedown(e: MouseEvent) {
     if (e.detail < 2) {
-      pressBeganOnButton = onButton(e);
+      pressBeganOnButton = isFromButton(e);
       return;
     }
-    if (onButton(e)) return;
+    if (isFromButton(e)) return;
     e.preventDefault();
   }
 
@@ -322,6 +322,10 @@
       e.preventDefault();
       moveSelection(-1);
     } else if (e.key === 'Enter') {
+      // Enter on a focused button is that button's (issue #240's class: a row button keeps its own
+      // job): the browser turns it into the button's click (detail 0), so the list must neither
+      // use the selected row nor prevent that click.
+      if (isFromButton(e)) return;
       const row = rows.find((r) => r.id === selectedId);
       if (row) {
         e.preventDefault();

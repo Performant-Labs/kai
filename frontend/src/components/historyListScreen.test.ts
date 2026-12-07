@@ -389,6 +389,42 @@ describe('HistoryScreen, mounted (issue #60)', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it("Enter on a focused row button is that button's: it neither uses the selected row nor blocks the button", async () => {
+    resetStore([
+      row({ id: 1, created_at: NOW - 60_000, result: 'one' }),
+      row({ id: 2, created_at: NOW - 2 * 60_000, result: 'two' }),
+    ]);
+    await mountScreen();
+    const selected = () => rows().find((r) => r.getAttribute('aria-selected') === 'true');
+    key('ArrowDown');
+    await flush();
+    expect(selected()?.getAttribute('data-id')).toBe('1');
+    for (const id of ['history-delete', 'history-copy', 'history-use']) {
+      h.emit.mockClear();
+      const button = rows()[1].querySelector(`[data-testid="${id}"]`) as HTMLButtonElement;
+      button.focus();
+      const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      button.dispatchEvent(ev);
+      await flush();
+      // The list did not use the selected row 1, and left the default (the button's own click) alone.
+      expect(h.emit).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    // The browser's keyboard click (detail 0) still runs the button: Delete removes row 2, not row 1.
+    (rows()[1].querySelector('[data-testid="history-delete"]') as HTMLButtonElement).dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }),
+    );
+    await flush();
+    expect(h.del).toHaveBeenCalledWith(2);
+    expect(h.del).not.toHaveBeenCalledWith(1);
+    // Enter with focus outside a button still uses the selected row.
+    (document.activeElement as HTMLElement | null)?.blur();
+    h.emit.mockClear();
+    key('Enter');
+    await flush();
+    expect(h.emit).toHaveBeenCalledTimes(1);
+  });
+
   it('Esc closes the screen (the window), not the list', async () => {
     resetStore([row({ id: 1 })]);
     await mountScreen();
