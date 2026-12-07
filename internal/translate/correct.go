@@ -31,8 +31,17 @@ import (
 // language pair or the variant preference store. The user's text is never logged, only its length.
 //
 // Whatever goes wrong (the setting off, an Auto source, a short or long text, a provider that
-// cannot run, an error, a refusal, a timeout, an output that fails a guard, an output equal to the
-// input) is the same answer: no correction, the text as it came.
+// cannot run, an error, a refusal, an output that fails a guard, an output equal to the input) is
+// the same answer: no correction, the text as it came.
+//
+// A correction is a request of the registry (issue #245, session sessionCorrect): it has no fixed
+// time limit (ADR-0001), CancelTranslate(requestID, "") stops it, and a newer one replaces the
+// running one. A stopped or replaced correction answers cancelled, which tells the window not to
+// translate. It writes no history either way.
+
+// sessionCorrect is the request session of the grammar correction. It must not collide with
+// sessionTranslate, sessionContextTranslate, sessionBackTranslate or the screenshot sessions.
+const sessionCorrect = "correct"
 
 const (
 	// correctMinRunes is the shortest text, in code points after trimming, that is corrected. A
@@ -42,9 +51,6 @@ const (
 	// context window and answers a paragraph in seconds; a long text is translated as it came (the
 	// chunked translation, #84, handles it) rather than half-corrected.
 	correctMaxRunes = 2000
-	// defaultCorrectTimeout bounds one correction. The model normally answers in a few seconds; a
-	// stuck one must not hold up the translation, which then goes ahead with the original.
-	defaultCorrectTimeout = 30 * time.Second
 	// The output guards. A grammar fix changes a few words, so an answer more than about half as
 	// long again as the input, or shorter than about three fifths of it, is the model doing
 	// something else (explaining, answering, dropping content). A few code points of slack keep a
@@ -110,6 +116,9 @@ var refusalPrefixes = []string{
 // setting is on and a provider is available. See the file comment for the rules; the answer's
 // Status says which one decided.
 func (s *Service) CorrectSource(req model.CorrectionRequest) model.Correction {
+	if req.RequestID == "" {
+		req.RequestID = newRequestID()
+	}
 	trimmed := strings.TrimSpace(req.Text)
 	none := func(status model.CorrectionStatus) model.Correction {
 		return model.Correction{Status: status, Text: req.Text, Original: req.Text}
@@ -137,11 +146,23 @@ func (s *Service) CorrectSource(req model.CorrectionRequest) model.Correction {
 		return out
 	}
 
+	// The model runs as one request of the registry, under its own cancel-only context and with no
+	// fixed time limit (issue #245).
+	runName := s.corrector.Name()
+	ar := s.requests.open(sessionCorrect, req.RequestID)
+	run := s.requests.start(ar, []string{runName})[0]
+	defer s.requests.finish(ar, run)
+
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), s.correctTimeoutOrDefault())
-	defer cancel()
-	corrected, err := s.corrector.Correct(ctx, engine.CorrectRequest{Instructions: CorrectionInstructions(lang), Text: trimmed})
+	corrected, err := s.corrector.Correct(run.ctx, engine.CorrectRequest{Instructions: CorrectionInstructions(lang), Text: trimmed})
 	elapsed := time.Since(start)
+	// The cause decides, before any failure branch (as RetranslateWithContext does): the user's Stop,
+	// or a newer correction replacing this one, is no failure and no correction. The answer says
+	// cancelled, so the window does not translate the text.
+	if cause := context.Cause(run.ctx); errors.Is(cause, errUserCancelled) || errors.Is(cause, errSuperseded) {
+		logEngineEnded(runName, ar, cause)
+		return none(model.CorrectionCancelled)
+	}
 	if err != nil {
 		// The error is logged by kind only: a provider's own message must not be able to carry the text.
 		slog.Warn(i18n.T("log.correct_failed"), "kind", correctionErrKind(err), "text_len", len(trimmed), "ms", elapsed.Milliseconds())
@@ -196,13 +217,6 @@ func (s *Service) correctionEnabled() bool {
 	}
 	cfg := s.settings.Get()
 	return cfg != nil && cfg.CorrectSourceText
-}
-
-func (s *Service) correctTimeoutOrDefault() time.Duration {
-	if s.correctTimeout > 0 {
-		return s.correctTimeout
-	}
-	return defaultCorrectTimeout
 }
 
 // correctionLanguage is the language the text is corrected in: the pinned source, unless the

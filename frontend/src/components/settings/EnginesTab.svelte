@@ -62,11 +62,11 @@
   // OCR engines (vision / tesseract) keep their dedicated params unified in Extra(JSON):
   //   - ocrLangs:     multi-select of language codes (joined with "+", e.g. "chi_sim+eng")
   //   - ocrCorrect:   whether language correction is on (vision semantics only; tesseract ignores it)
-  //   - ocrTimeoutSec: OCR timeout in seconds (default 60)
   //   - ocrRetry:     Vision OCR failure fallback retry count (vision semantics only; tesseract ignores it, default 2)
+  // There is no timeout setting (issue #245, ADR-0001): an OCR runs until it answers or the user
+  // stops it. A timeout_sec that an older version stored is left in the row as it is and ignored.
   let ocrLangs = $state<string[]>([]);
   let ocrCorrect = $state(true);
-  let ocrTimeoutSec = $state(60);
   let ocrRetry = $state(2);
   // OCR language-code candidates (from the backend's GetOcrLangs, decoupled from Extra(JSON))
   let ocrLangOptions = $state<string[]>([]);
@@ -83,7 +83,6 @@
   function loadOcrOpts(extra: string | undefined) {
     ocrLangs = [];
     ocrCorrect = true;
-    ocrTimeoutSec = 60;
     ocrRetry = 2;
     if (!extra) return;
     // Try JSON first (the unified approach)
@@ -96,7 +95,6 @@
           .filter(Boolean);
       }
       if (typeof o.correct_text === 'boolean') ocrCorrect = o.correct_text;
-      if (typeof o.timeout_sec === 'number' && o.timeout_sec > 0) ocrTimeoutSec = o.timeout_sec;
       if (typeof o.retry_count === 'number' && o.retry_count > 0) ocrRetry = o.retry_count;
       return;
     } catch {
@@ -120,7 +118,6 @@
       }
     }
     if (!isVision) o.langs = ocrLangs.join('+');
-    o.timeout_sec = ocrTimeoutSec;
     if (isVision) {
       o.correct_text = ocrCorrect;
       o.retry_count = ocrRetry;
@@ -484,7 +481,6 @@
     addValues = {};
     ocrLangs = [];
     ocrCorrect = true;
-    ocrTimeoutSec = 60;
     ocrRetry = 2;
     llmModel = '';
     if (!name) {
@@ -512,7 +508,7 @@
       });
       return;
     }
-    // OCR engine: assemble the dedicated OCR params (langs/timeout) into extra(JSON) before submitting
+    // OCR engine: assemble the dedicated OCR params (langs / correct / retry) into extra(JSON) before submitting
     let extra = addValues['extra'] || undefined;
     const addSchemaKind = addSchema.length ? addSchema[0] : null;
     if (addSchemaKind && (await addEngineIsOcr(addName))) {
@@ -773,21 +769,6 @@
                 {/each}
               </div>
             </div>
-          {:else if f.widget === 'ocr_timeout'}
-            <!-- OCR timeout (seconds) -->
-            <div class="flex items-center justify-between gap-4">
-              <div>
-                <p class="text-sm font-medium">{f.label_key ? t(f.label_key as any) : f.field}</p>
-                {#if f.hint_key}<p class="u-muted text-xs">{t(f.hint_key as any)}</p>{/if}
-              </div>
-              <input
-                type="number"
-                min="5"
-                max="300"
-                class="u-field w-28 px-3 py-1.5 text-sm"
-                bind:value={ocrTimeoutSec}
-              />
-            </div>
           {:else if f.widget === 'ocr_retry'}
             <!-- OCR failure retry count (vision only) -->
             <div class="flex items-center justify-between gap-4">
@@ -1010,20 +991,6 @@
                   </button>
                 {/each}
               </div>
-            </div>
-          {:else if f.widget === 'ocr_timeout'}
-            <div class="flex items-center justify-between gap-4">
-              <div>
-                <p class="text-sm font-medium">{f.label_key ? t(f.label_key as any) : f.field}</p>
-                {#if f.hint_key}<p class="u-muted text-xs">{t(f.hint_key as any)}</p>{/if}
-              </div>
-              <input
-                type="number"
-                min="5"
-                max="300"
-                class="u-field w-28 px-3 py-1.5 text-sm"
-                bind:value={ocrTimeoutSec}
-              />
             </div>
           {:else if f.widget === 'ocr_retry'}
             <div class="flex items-center justify-between gap-4">

@@ -28,6 +28,8 @@ var (
 
 	// kai_* function pointers (always nil on non-macOS, kept for signature parity only).
 	KaiOCR                    func(base64 string, out unsafe.Pointer, outCap int32, correct int32, timeout int32, retry int32) int32
+	KaiOCRToken               func(base64 string, token int64, out unsafe.Pointer, outCap int32, correct int32, retry int32) int32
+	KaiOCRCancel              func(token int64) int32
 	KaiAccessibilityEnabled   func(out unsafe.Pointer, outCap int32) int32
 	KaiAccessibilityRequest   func() int32
 	KaiScreenRecordingEnabled func(out unsafe.Pointer, outCap int32) int32
@@ -46,6 +48,8 @@ var (
 	KaiWarmTranslateStrategy  func(src string, dst string, strategy int32) int32
 	KaiDetectLanguage         func(text string, out unsafe.Pointer, outCap int32) int32
 	KaiCorrect                func(instructions string, text string, out unsafe.Pointer, outCap int32) int32
+	KaiCorrectToken           func(instructions string, text string, token int64, out unsafe.Pointer, outCap int32) int32
+	KaiCorrectCancel          func(token int64) int32
 	KaiCorrectAvailability    func(locale string, out unsafe.Pointer, outCap int32) int32
 	KaiDoubleCopyStart        func() int32
 	KaiDoubleCopyStop         func() int32

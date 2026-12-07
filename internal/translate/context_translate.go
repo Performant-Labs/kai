@@ -31,7 +31,7 @@ import (
 // lengths.
 
 // sessionContextTranslate is the request session of the context retranslation. It must not
-// collide with sessionTranslate or the screenshot sessions.
+// collide with sessionTranslate, sessionBackTranslate, sessionCorrect or the screenshot sessions.
 const sessionContextTranslate = "context-translate"
 
 // contextRunName is the name of the one "engine" run a context request registers.

@@ -19,7 +19,8 @@
 //   - C char* (output buffer)      -> Go unsafe.Pointer (caller passes
 //     unsafe.Pointer(&buf[0]))
 //   - C int / Int32                -> Go int32 (C int is 32-bit under macOS LP64)
-//   - Swift Int64                  -> Go int64 (the kai_translate call token)
+//   - Swift Int64                  -> Go int64 (the kai_translate / kai_ocr_token /
+//     kai_correct_token call token)
 //   - C Bool                       -> Go bool (1-byte _Bool)
 //
 // This file compiles on macOS only (purego.Dlopen/RTLD_* are Unix-only). Non-macOS platforms
@@ -49,7 +50,14 @@ var (
 	handle   uintptr
 
 	// kai_* function pointers (registered by purego, zero cgo).
+	// KaiOCR is the older entry point, kept for an older dylib (issue #245): the current bridge
+	// ignores its timeout. KaiOCRToken is its cancellable form, a separate symbol (#10's rule, see
+	// KaiTranslateStrategy) with no timeout: it returns when Vision is done or when KaiOCRCancel
+	// asks it to stop the call named by token (#111's seam). An older dylib has neither (nil here),
+	// and Vision OCR then falls back to KaiOCR.
 	KaiOCR                    func(base64 string, out unsafe.Pointer, outCap int32, correct int32, timeout int32, retry int32) int32
+	KaiOCRToken               func(base64 string, token int64, out unsafe.Pointer, outCap int32, correct int32, retry int32) int32
+	KaiOCRCancel              func(token int64) int32
 	KaiAccessibilityEnabled   func(out unsafe.Pointer, outCap int32) int32
 	KaiAccessibilityRequest   func() int32
 	KaiScreenRecordingEnabled func(out unsafe.Pointer, outCap int32) int32
@@ -83,11 +91,16 @@ var (
 	// (issue #200). A synchronous, pure computation: safe from any goroutine, no main-thread rule.
 	KaiDetectLanguage func(text string, out unsafe.Pointer, outCap int32) int32
 	// KaiCorrect runs Apple's on-device Foundation Models over text with the given instructions and
-	// writes {"text":"..."} (CorrectionSuccess) into out (issue #208). Synchronous, bounded by a
-	// timeout of its own, and it never touches the main thread: call it from a goroutine.
+	// writes {"text":"..."} (CorrectionSuccess) into out (issue #208). Synchronous, and it never
+	// touches the main thread: call it from a goroutine. KaiCorrectToken is its cancellable form
+	// (issue #245), a separate symbol with no timer: it returns when the model answers or when
+	// KaiCorrectCancel asks it to stop the call named by token. An older dylib has neither (nil
+	// here) and its KaiCorrect keeps the bounded wait it was built with.
 	// KaiCorrectAvailability writes {"status":"available"} or the reason the model cannot run
 	// (locale empty: the model alone; else also whether it supports that language).
 	KaiCorrect             func(instructions string, text string, out unsafe.Pointer, outCap int32) int32
+	KaiCorrectToken        func(instructions string, text string, token int64, out unsafe.Pointer, outCap int32) int32
+	KaiCorrectCancel       func(token int64) int32
 	KaiCorrectAvailability func(locale string, out unsafe.Pointer, outCap int32) int32
 	// Double Cmd+C (issue #199). Start creates a listen-only event tap on a thread of its own and
 	// returns 0 (listening), 1 (Input Monitoring missing; nothing created, no prompt) or 2 (failed).
@@ -216,6 +229,8 @@ func registerAll(h uintptr) {
 		}
 	}
 	register(&KaiOCR, "kai_ocr")
+	register(&KaiOCRToken, "kai_ocr_token")
+	register(&KaiOCRCancel, "kai_ocr_cancel")
 	register(&KaiAccessibilityEnabled, "kai_accessibility_enabled")
 	register(&KaiAccessibilityRequest, "kai_accessibility_request")
 	register(&KaiScreenRecordingEnabled, "kai_screenrecording_enabled")
@@ -234,6 +249,8 @@ func registerAll(h uintptr) {
 	register(&KaiWarmTranslateStrategy, "kai_warm_translate_strategy")
 	register(&KaiDetectLanguage, "kai_detect_language")
 	register(&KaiCorrect, "kai_correct")
+	register(&KaiCorrectToken, "kai_correct_token")
+	register(&KaiCorrectCancel, "kai_correct_cancel")
 	register(&KaiCorrectAvailability, "kai_correct_availability")
 	register(&KaiDoubleCopyStart, "kai_doublecopy_start")
 	register(&KaiDoubleCopyStop, "kai_doublecopy_stop")

@@ -68,6 +68,7 @@ export type Dict = {
     translatedFromDetected: string;
     sourceSwitched: string;
     correctSource: string;
+    correcting: string;
     correctSourceHint: string;
     correctUnavailable: string;
     correctUnavailableAppleIntelligence: string;
@@ -299,8 +300,6 @@ export type Dict = {
     engineOcrLangs: string;
     engineOcrCorrect: string;
     engineOcrCorrectDesc: string;
-    engineOcrTimeout: string;
-    engineOcrTimeoutDesc: string;
     engineOcrRetry: string;
     engineOcrRetryDesc: string;
     shortcuts: string;

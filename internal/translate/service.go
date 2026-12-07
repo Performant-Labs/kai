@@ -74,8 +74,6 @@ type Service struct {
 	// through the Swift bridge. It is a field so a test can hand in a fake; no translation engine
 	// is one.
 	corrector engine.Corrector
-	// correctTimeout bounds one correction; zero is defaultCorrectTimeout. A field for the tests.
-	correctTimeout time.Duration
 
 	// autoMu guards autoID and autoRows: the results of the newest automatic request (issue #57),
 	// held in memory until CommitAutoHistory writes them or a newer request replaces them.
@@ -704,7 +702,9 @@ func (s *Service) reportOnce(ar *activeRequest, run *engineRun, emit func()) {
 }
 
 // CancelTranslate cancels the running request requestID, or only its engine engineName when that
-// is not empty (issue #109). The others keep running; a cancelled engine reports one terminal
+// is not empty (issue #109). A request is any request of the registry: a translation, a
+// screenshot run (its OCR included, issue #245), a context retranslation, a back-translation or a
+// grammar correction (#245). The others keep running; a cancelled engine reports one terminal
 // event with Cancelled set. It reports whether it found something still running, and returns
 // false, without any error, for an unknown or finished request or engine. Calling it again is
 // harmless.
@@ -740,7 +740,8 @@ func (s *Service) activeRequestCount() int {
 }
 
 // Ocr runs image OCR: performs OCR directly on the provided image data (the caller has
-// already captured/selected the image).
+// already captured/selected the image). It has no window that could stop it, so it is no request
+// of the registry; it has no fixed time limit either (issue #245, ADR-0001).
 func (s *Service) Ocr(req model.OcrRequest) (*model.OcrResult, error) {
 	if len(req.ImageData) == 0 {
 		return nil, fmt.Errorf(i18n.T("err.ocr_empty_image"))
@@ -749,18 +750,23 @@ func (s *Service) Ocr(req model.OcrRequest) (*model.OcrResult, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s: %s", i18n.T("err.ocr_engine_not_registered"), req.Engine)
 	}
-	return s.ocrWithEngine(ocr, req)
+	return s.ocrWithEngine(context.Background(), ocr, req)
 }
 
 // ScreenshotOCR is screenshot OCR: captures the screen first, then OCRs the captured image,
-// pushing the result to the frontend (EventTranslateResult).
+// pushing the result to the frontend (EventTranslateResult). Like Ocr it has no window that could
+// stop it and no fixed time limit (issue #245).
 func (s *Service) ScreenshotOCR(engineName string) (*model.OcrResult, error) {
 	img, err := engine.CaptureScreenshot()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", i18n.T("err.screenshot_failed"), err)
 	}
-	return s.TriggerOcr(engineName, img)
+	return s.TriggerOcr(context.Background(), engineName, img)
 }
+
+// captureRunName is the engine name the result line of a cancelled region capture carries (issue
+// #245): the capture has no engine and no request of its own.
+const captureRunName = "capture"
 
 // ScreenshotTranslate is the main screenshot-translate flow (staged streaming):
 //  1. capture a region screenshot → system OCR extracts the text
@@ -778,13 +784,22 @@ func (s *Service) ScreenshotOCR(engineName string) (*model.OcrResult, error) {
 // run carries its request id.
 // Returns the full result for callers that need a synchronous reply. A run that a newer capture
 // replaced while OCR was running ends quietly with neither a result nor an error.
+//
+// Nothing in it has a fixed time limit (issue #245, ADR-0001). The region picker is stopped by its
+// own Esc (no Kai window exists yet): that is the user's cancel, logged as cancelled, and the flow
+// ends quietly with neither a result nor an error, so no caller logs it as a failure. OCR runs
+// under the run's own request context, so the window stops it with CancelTranslate(id, "") by the
+// id of the image push; a stopped OCR pushes nothing more and also ends quietly.
 func (s *Service) ScreenshotTranslate(session string) (*model.ScreenshotResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
 	slog.Debug(i18n.T("log.screenshot_start"), slog.String("step", "capture_region"))
-	img, err := s.captureRegion(ctx)
+	img, err := s.captureRegion(context.Background())
 	if err != nil {
+		// The picker's Esc: no request was opened (it opens only once a region is chosen), so the
+		// result line gets an id of its own.
+		if errors.Is(err, engine.ErrCaptureCancelled) {
+			logEngineResult(captureRunName, newRequestID(), false, engineOutcome{kind: outcomeCancelled})
+			return nil, nil
+		}
 		slog.Error(i18n.T("log.screenshot_capture_region_failed"), slog.Any("error", err))
 		return nil, fmt.Errorf("%s: %w", i18n.T("err.ocr_region_capture_failed"), err)
 	}
@@ -814,7 +829,11 @@ func (s *Service) ScreenshotTranslate(session string) (*model.ScreenshotResult, 
 	// off the main thread trips an AppKit thread assertion → SIGTRAP crash (verified with a
 	// real stack). So this path must never use s.app.Show() — only window-level
 	// Show()/Focus(), fully aligned with TriggerInput.
-	showScreenshotWindow(s.screenshotWindow())
+	// With no app wired (the tests, or before SetApp) there is no window to summon, and like emit
+	// this is not an error; an app without the window is, and screenshotWindow logs it.
+	if s.app != nil {
+		showScreenshotWindow(s.screenshotWindow())
+	}
 	imageURL := "data:image/png;base64," + encodeImage(img)
 	s.pushScreenshot(ar, model.ScreenshotResult{
 		Image:        imageURL,
@@ -830,12 +849,19 @@ func (s *Service) ScreenshotTranslate(session string) (*model.ScreenshotResult, 
 		return nil, fmt.Errorf(i18n.T("err.no_ocr"))
 	}
 	slog.Debug(i18n.T("log.screenshot_ocr_start"), slog.String("ocr_engine", ocrName))
-	ocrRes, err := s.TriggerOcr(ocrName, img)
+	ocrRes, err := s.TriggerOcr(ar.ctx, ocrName, img)
+	// The cause decides, before any failure branch (issue #245, as RetranslateWithContext does): a
+	// Stop by this run's id, or a newer capture replacing it, ends the run quietly. The window has
+	// already shown the cancel and restored its result; nothing more is pushed or translated.
+	if cause := context.Cause(ar.ctx); errors.Is(cause, errUserCancelled) || errors.Is(cause, errSuperseded) {
+		logEngineEnded(ocrName, ar, cause)
+		return nil, nil
+	}
 	if err != nil {
 		slog.Error(i18n.T("log.screenshot_ocr_failed"), slog.String("ocr_engine", ocrName), slog.Any("error", err))
 		analytics.Error("ocr_failed", map[string]any{"ocr_provider": ocrName})
-		// OCR failure (including timeout) must be delivered to the frontend, otherwise the
-		// page keeps spinning on "recognizing text…".
+		// OCR failure must be delivered to the frontend, otherwise the page keeps spinning on
+		// "recognizing text…".
 		s.pushScreenshot(ar, model.ScreenshotResult{
 			Image:        imageURL,
 			Text:         "",
@@ -1082,66 +1108,42 @@ func (s *Service) translateAllStream(ar *activeRequest, req model.TranslateReque
 	return final
 }
 
-// TriggerOcr runs OCR on the given image, returning the recognition result.
+// TriggerOcr runs OCR on the given image under ctx, returning the recognition result. The
+// screenshot flow passes its request's ctx, so a Stop ends the OCR engine's work (issue #245).
 // Note: the OCR result is returned to the caller via the return value (ScreenshotTranslate
 // uniformly pushes it to the frontend via EventScreenshotOCR) — it must NOT be emitted here
 // via EventTranslateResult: that event's registered type is TranslateResult, and sending an
 // OcrResult triggers the ERR "data of type model.OcrResult ... does not match registered
 // data type model.TranslateResult".
-func (s *Service) TriggerOcr(engineName string, img []byte) (*model.OcrResult, error) {
+func (s *Service) TriggerOcr(ctx context.Context, engineName string, img []byte) (*model.OcrResult, error) {
 	ocr, ok := s.registry.GetOcr(engineName)
 	if !ok {
 		return nil, fmt.Errorf("%s: %s", i18n.T("err.ocr_engine_not_registered"), engineName)
 	}
-	res, err := s.ocrWithEngine(ocr, model.OcrRequest{ImageData: img, Engine: engineName})
+	res, err := s.ocrWithEngine(ctx, ocr, model.OcrRequest{ImageData: img, Engine: engineName})
 	if err != nil {
 		return nil, err
 	}
 	return res, nil
 }
 
-// ocrWithEngine runs a single OCR-engine call and assembles the result.
-// req carries Engine/CorrectText/TimeoutSec; the Go-side ctx timeout is set to the Swift
-// timeout + headroom, ensuring Swift's internal timeout returns "ocr timeout" first and Go is
-// never falsely triggered by a premature ctx.Done().
-func (s *Service) ocrWithEngine(ocr engine.OcrEngine, req model.OcrRequest) (*model.OcrResult, error) {
-	swiftTimeout := req.TimeoutSec
-	if swiftTimeout <= 0 {
-		swiftTimeout = 60
-	}
-	timeout := time.Duration(swiftTimeout+10) * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
+// ocrWithEngine runs a single OCR-engine call under ctx and assembles the result. It adds no
+// deadline of its own (issue #245, ADR-0001): the engine runs until it answers or ctx ends, and
+// each engine stops its own work when ctx ends (Vision through the bridge's cancel entry,
+// Tesseract's process through exec.CommandContext). Whether an error is a cancel is decided by the
+// caller from ctx's cause, never from the error.
+func (s *Service) ocrWithEngine(ctx context.Context, ocr engine.OcrEngine, req model.OcrRequest) (*model.OcrResult, error) {
 	start := time.Now()
-	resCh := make(chan *model.OcrResult, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		res, err := ocr.Recognize(ctx, req)
-		if err != nil {
-			errCh <- err
-			return
-		}
-		resCh <- res
-	}()
-
-	select {
-	case res := <-resCh:
-		slog.Debug(i18n.T("log.ocr_cost",
-			"Engine", req.Engine, "Ms", time.Since(start).Milliseconds(), "Ok", true, "Err", ""))
-		return res, nil
-	case err := <-errCh:
+	res, err := ocr.Recognize(ctx, req)
+	if err != nil {
 		slog.Debug(i18n.T("log.ocr_cost",
 			"Engine", req.Engine, "Ms", time.Since(start).Milliseconds(), "Ok", false,
 			"Err", err.Error()))
 		return nil, fmt.Errorf("%s(%s): %w", i18n.T("err.ocr_failed"), req.Engine, err)
-	case <-ctx.Done():
-		slog.Error(i18n.T("log.screenshot_ocr_timeout"), slog.String("ocr_engine", req.Engine), slog.Any("error", ctx.Err()))
-		slog.Debug(i18n.T("log.ocr_cost",
-			"Engine", req.Engine, "Ms", time.Since(start).Milliseconds(), "Ok", false,
-			"Err", ctx.Err().Error()))
-		return nil, fmt.Errorf("%s(%s): %w", i18n.T("err.ocr_timeout"), req.Engine, ctx.Err())
 	}
+	slog.Debug(i18n.T("log.ocr_cost",
+		"Engine", req.Engine, "Ms", time.Since(start).Milliseconds(), "Ok", true, "Err", ""))
+	return res, nil
 }
 
 // saveHistory writes a successful translation to the history store (failures are only

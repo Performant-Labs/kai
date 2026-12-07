@@ -75,6 +75,14 @@ type correctionPayload struct {
 // parseCorrection reads the bridge's answer to a correction. Only a payload with non-blank text
 // and no error code is a correction; a refusal is ErrCorrectionRefused, anything else an error.
 func parseCorrection(raw []byte) (string, error) {
+	return parseCorrectionUnder(context.Background(), raw)
+}
+
+// parseCorrectionUnder is parseCorrection for a call made under ctx (issue #245): a cancelled
+// payload that ctx asked for ends as ctx's cause (appleCancelOutcome, the one place that decides),
+// never as a failure, so the translate service reads the user's Stop from its own ctx. A cancelled
+// payload nobody asked for is an ordinary failure.
+func parseCorrectionUnder(ctx context.Context, raw []byte) (string, error) {
 	raw = bytes.TrimRight(raw, "\x00")
 	var p correctionPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -85,6 +93,9 @@ func parseCorrection(raw []byte) (string, error) {
 	case swiftbridge.BridgeErrCorrectRefused:
 		return "", ErrCorrectionRefused
 	default:
+		if cancelErr, handled := appleCancelOutcome(ctx, p.Code); handled {
+			return "", cancelErr
+		}
 		return "", errCorrectionFailed
 	}
 	if p.Text == nil || strings.TrimSpace(*p.Text) == "" {
@@ -147,5 +158,5 @@ func (c *appleCorrector) Correct(ctx context.Context, req CorrectRequest) (strin
 	if err != nil {
 		return "", err
 	}
-	return parseCorrection(raw)
+	return parseCorrectionUnder(ctx, raw)
 }

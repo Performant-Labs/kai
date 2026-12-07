@@ -29,16 +29,16 @@ const (
 	BridgeErrEmptyImage            = "empty_image"              // Swift: BRIDGE_ERR_EMPTY_IMAGE -> err.apple_empty_image
 	BridgeErrBitmapCtxFailed       = "bitmap_ctx_failed"        // Swift: BRIDGE_ERR_BITMAP_CTX_FAILED -> err.apple_bitmap_ctx_failed
 	BridgeErrBitmapRedrawFailed    = "bitmap_redraw_failed"     // Swift: BRIDGE_ERR_BITMAP_REDRAW_FAILED -> err.apple_bitmap_redraw_failed
-	BridgeErrOcrTimeout            = "ocr_timeout"              // Swift: BRIDGE_ERR_OCR_TIMEOUT -> err.apple_ocr_timeout
+	BridgeErrOcrTimeout            = "ocr_timeout"              // Swift: BRIDGE_ERR_OCR_TIMEOUT -> err.apple_ocr_timeout (an older dylib's kai_ocr only: the current bridge has no OCR timer, issue #245)
 	BridgeErrNoSourceLang          = "no_source_lang"           // Swift: BRIDGE_ERR_NO_SOURCE_LANG -> err.apple_no_source_lang
 	BridgeErrUnsupportedPair       = "unsupported_pair"         // Swift: BRIDGE_ERR_UNSUPPORTED_PAIR -> err.apple_unsupported_pair (issue #201: TranslationError unsupportedLanguagePairing / unsupportedSourceLanguage / unsupportedTargetLanguage / notInstalled, identified by case, so it does not depend on the macOS language)
 	BridgeErrLowLatencyPackMissing = "low_latency_pack_missing" // Swift: BRIDGE_ERR_LOW_LATENCY_PACK_MISSING -> err.apple_low_latency_pack_missing (issue #10: the fast mode's traditional language pack is not installed; the Go engine falls back to the slow mode and shows that copy)
 	BridgeErrAppleTranslate        = "apple_translate"          // Swift: BRIDGE_ERR_APPLE_TRANSLATE (system-level; reuses err.apple_translate_engine)
 	BridgeErrAppleOcr              = "apple_ocr"                // Swift: BRIDGE_ERR_APPLE_OCR (system-level; reuses err.vision_ocr_engine)
-	BridgeErrCancelled             = "cancelled"                // Swift: BRIDGE_ERR_CANCELLED (kai_translate cancelled by kai_translate_cancel; no copy: reported through the ctx)
+	BridgeErrCancelled             = "cancelled"                // Swift: BRIDGE_ERR_CANCELLED (kai_translate / kai_ocr_token / kai_correct_token cancelled by its *_cancel entry, issues #111, #245; no copy: reported through the ctx)
 	BridgeErrCorrectRefused        = "correct_refused"          // Swift: BRIDGE_ERR_CORRECT_REFUSED (kai_correct: the model declined; no copy: the text is translated as it came)
 	BridgeErrCorrectFailed         = "correct_failed"           // Swift: BRIDGE_ERR_CORRECT_FAILED (kai_correct: any other failure; no copy)
-	BridgeErrCorrectTimeout        = "correct_timeout"          // Swift: BRIDGE_ERR_CORRECT_TIMEOUT (kai_correct: no answer in time; no copy)
+	BridgeErrCorrectTimeout        = "correct_timeout"          // Swift: BRIDGE_ERR_CORRECT_TIMEOUT (an older dylib's kai_correct only: no answer in its 45 s; the current bridge has no timer, issue #245; no copy)
 )
 
 // Swift-side constants (mirror; the real definitions live in
@@ -107,7 +107,8 @@ type DetectedLanguage struct {
 }
 
 // CorrectionSuccess mirrors Swift CorrectionSuccess (kai_correct, issue #208): {"text":"..."}, or
-// the BridgeError shape (code correct_refused / correct_failed / correct_timeout) on failure.
+// the BridgeError shape (code correct_refused / correct_failed / cancelled, or an older dylib's
+// correct_timeout) on failure.
 type CorrectionSuccess struct {
 	Text string `json:"text"`
 	BridgeError

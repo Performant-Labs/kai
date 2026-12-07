@@ -48,7 +48,6 @@
   "err.ocr_no_text": "OCR found no text",
   "err.screenshot_no_cache": "No screenshot taken yet, cannot retranslate",
   "err.ocr_failed": "OCR failed",
-  "err.ocr_timeout": "OCR timeout",
   "err.execkey_unknown_key": "[CopyKey] unknown key %q",
   "err.execkey_no_valid_key": "[CopyKey] hotkey %q resolved to no valid key",
   "err.configstore_device_fp": "failed to get device fingerprint",

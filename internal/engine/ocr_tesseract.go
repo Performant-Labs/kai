@@ -22,6 +22,11 @@ var (
 	ErrNoScreenshot = errors.New(i18n.T("err.ocr_screenshot_unsupported"))
 	// ErrTesseractNotFound means the tesseract binary wasn't found on this machine.
 	ErrTesseractNotFound = errors.New(i18n.T("err.ocr_tesseract_not_found"))
+	// ErrCaptureCancelled means the user ended the interactive region picker without choosing a
+	// region (issue #245): Esc, or a selection with nothing in it. It is the user's stop, not a
+	// failure, so it carries no user copy: the screenshot flow ends quietly on it and logs it as
+	// cancelled (translate.Service.ScreenshotTranslate).
+	ErrCaptureCancelled = errors.New("region capture cancelled")
 )
 
 // tesseractCandidates: GUI apps (e.g. the packaged Kai.app) launched from launchd don't
@@ -49,12 +54,12 @@ func resolveTesseract() string {
 // TesseractOCR is a local OCR engine based on the system tesseract command (pure Go exec,
 // no CGO). Requires tesseract installed on the machine (mac: brew install tesseract;
 // linux: apt install tesseract-ocr).
-// It holds its engine config; OCR-specific params (langs / timeout) are read uniformly from
+// It holds its engine config; OCR-specific params (langs) are read uniformly from
 // Extra(JSON), parsed with the same parseOCRExtra as vision to keep the extra format
 // consistent.
 type TesseractOCR struct {
 	name   string
-	config *EngineConfig // Holds the owning engine config; reads langs / timeout from Extra(JSON)
+	config *EngineConfig // Holds the owning engine config; reads langs from Extra(JSON)
 	bin    string        // tesseract executable path (user-specified or auto-detected)
 }
 
@@ -104,7 +109,7 @@ func tesseractVersion(bin string) string {
 }
 
 // NewTesseractOCR constructs the OCR engine. cfg is the tesseract engine's EngineConfig
-// (containing langs / timeout_sec from Extra(JSON)); when bin (Endpoint) is empty, the local
+// (containing langs from Extra(JSON)); when bin (Endpoint) is empty, the local
 // tesseract is auto-detected.
 func NewTesseractOCR(cfg *EngineConfig) *TesseractOCR {
 	bin := ""
@@ -117,20 +122,14 @@ func NewTesseractOCR(cfg *EngineConfig) *TesseractOCR {
 	return &TesseractOCR{name: "tesseract", config: cfg, bin: bin}
 }
 
-// ocrOptions resolves the effective langs / timeout from the current config and this request.
-// Priority: explicit req override > engine Extra config > built-in defaults (chi_sim+eng / 60s).
-func (t *TesseractOCR) ocrOptions(req model.OcrRequest) (langs string, timeoutSec int) {
+// ocrOptions resolves the effective langs from the current config: engine Extra config >
+// built-in default (chi_sim+eng). There is no timeout to resolve (issue #245, ADR-0001): the
+// tesseract process runs under the request's ctx, which ends only when the user stops it.
+func (t *TesseractOCR) ocrOptions() (langs string) {
 	langs = DefaultOCRLangs["tesseract"]
-	timeoutSec = DefaultOCRTimeoutSec
 	e := parseOCRExtra(t.name, optExtra(t.config))
 	if e.Langs != "" {
 		langs = e.Langs
-	}
-	if e.TimeoutSec > 0 {
-		timeoutSec = e.TimeoutSec
-	}
-	if req.TimeoutSec > 0 {
-		timeoutSec = req.TimeoutSec
 	}
 	return
 }
@@ -146,20 +145,14 @@ func optExtra(cfg *EngineConfig) string {
 // Name returns the engine name.
 func (t *TesseractOCR) Name() string { return t.name }
 
-// Recognize extracts text from the image bytes.
+// Recognize extracts text from the image bytes. The tesseract process runs under ctx with no
+// deadline of its own (issue #245, ADR-0001): it ends when it is done, or when ctx ends (the user
+// stopped the request), which kills the process.
 func (t *TesseractOCR) Recognize(ctx context.Context, req model.OcrRequest) (*model.OcrResult, error) {
 	if len(req.ImageData) == 0 {
 		return nil, ErrEmptyImage
 	}
-	langs, timeoutSec := t.ocrOptions(req)
-
-	// Use the ctx carried by req as the base, layered with the engine config's timeout cap
-	// (including the +10s headroom agreed with Swift/vision).
-	if _, ok := ctx.Deadline(); !ok && timeoutSec > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSec+10)*time.Second)
-		defer cancel()
-	}
+	langs := t.ocrOptions()
 
 	tmp, err := os.CreateTemp("", "kai-ocr-*.png")
 	if err != nil {
@@ -180,6 +173,11 @@ func (t *TesseractOCR) Recognize(ctx context.Context, req model.OcrRequest) (*mo
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		// A stopped request killed the process: that is the request's cause, never error copy
+		// (the service decides cancelled from its own ctx).
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 		var msg string
 		if t.bin == "" {
 			msg = ErrTesseractNotFound.Error()
@@ -214,6 +212,10 @@ func (e *OcrError) Error() string { return e.Msg }
 // returns the cropped PNG bytes. In this mode the user drags a rectangle on screen with the
 // mouse; on release it is written to a temp file. Requires screen-recording permission.
 // Relies on macOS's bundled screencapture (nothing to install).
+//
+// The picker is the user's own stop for this step (issue #245): no Kai window exists while the
+// region is chosen. A picker that ends without a region (Esc, or a selection with nothing in it)
+// returns ErrCaptureCancelled, which the caller treats as the user's cancel, not a failure.
 func CaptureRegion(ctx context.Context) ([]byte, error) {
 	switch runtime.GOOS {
 	case "darwin":
@@ -230,8 +232,11 @@ func CaptureRegion(ctx context.Context) ([]byte, error) {
 		// screencapture exit status 1 immediately. Interactive drag-select uses -i only.
 		cmd := exec.CommandContext(ctx, "screencapture", "-i", "-x", path)
 		if err := cmd.Run(); err != nil {
-			// screencapture exits non-zero when the user presses ESC to cancel; treat as
-			// cancellation, not a system error.
+			// screencapture exits non-zero when the user presses ESC to cancel: the user's stop,
+			// not a system error. The exit status rides along as technical detail.
+			if ctx.Err() == nil {
+				return nil, fmt.Errorf("%w (%v)", ErrCaptureCancelled, err)
+			}
 			return nil, fmt.Errorf("%s: %w", i18n.T("err.ocr_region_capture_failed"), err)
 		}
 		data, err := os.ReadFile(path)
@@ -239,9 +244,10 @@ func CaptureRegion(ctx context.Context) ([]byte, error) {
 			return nil, fmt.Errorf("%s: %w", i18n.T("err.ocr_read_region_failed"), err)
 		}
 		if len(data) == 0 {
-			// screencapture exited 0 but produced an empty file (e.g. zero-area selection);
-			// return a clear error so downstream OCR doesn't misreport.
-			return nil, ErrEmptyImage
+			// screencapture exited 0 but produced an empty file (a zero-area selection, or a
+			// picker that ended without writing): nothing was chosen, which is the user's stop
+			// too, so downstream OCR never runs on nothing.
+			return nil, ErrCaptureCancelled
 		}
 		return data, nil
 	default:

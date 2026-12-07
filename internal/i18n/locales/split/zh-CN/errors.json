@@ -48,7 +48,6 @@
   "err.ocr_no_text": "OCR 未识别到文字",
   "err.screenshot_no_cache": "尚未截图，无法重新翻译",
   "err.ocr_failed": "OCR 失败",
-  "err.ocr_timeout": "OCR 超时",
   "err.execkey_unknown_key": "[复制键] 未知按键 %q",
   "err.execkey_no_valid_key": "[复制键] 热键 %q 未解析出任何有效按键",
   "err.configstore_device_fp": "无法获取设备指纹",
