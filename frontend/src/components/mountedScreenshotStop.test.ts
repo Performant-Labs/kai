@@ -16,7 +16,7 @@ import { EventScreenshotOCR, EventTranslateProgress } from '../utils/events';
 //   cards); with no previous result the captured image stays with the cancelled pane
 //   (screenshot.cancelled + screenshot.retryHint), never the "Recognition failed" error;
 // - late pushes of the stopped run are ignored;
-// - Esc in the translating phase is Cancel all.
+// - Esc in the translating phase is Cancel all, and both show the "Cancelled" toast (wireframe A4).
 
 const h = vi.hoisted(() => {
   const handlers = new Map<string, Array<(e: { data: unknown }) => void>>();
@@ -207,11 +207,12 @@ describe('Stop while the screenshot window recognizes text (#232)', () => {
 });
 
 describe('Esc while the screenshot window translates (wireframe A4)', () => {
-  it('is Cancel all for the run', async () => {
+  /** A run in its translating phase: the text is in and one engine is pending. */
+  async function translating(id: string) {
     await start();
-    await push({ image: IMG1, text: 'Hola', request_id: 'srv-2', translations: [] });
+    await push({ image: IMG1, text: 'Hola', request_id: id, translations: [] });
     h.fire(EventTranslateProgress, {
-      request_id: 'srv-2',
+      request_id: id,
       engine: 'google',
       phase: 'started',
       started_at_ms: Date.now(),
@@ -220,7 +221,27 @@ describe('Esc while the screenshot window translates (wireframe A4)', () => {
     });
     await flush();
     expect(text()).toContain(en.screenshot.cancelAll);
+  }
+
+  it('is Cancel all for the run, and the "Cancelled" toast shows', async () => {
+    await translating('srv-2');
+    expect(showing(en.translate.cancelled), 'a toast before any Stop').toBe(0);
     await esc();
     expect(h.cancel).toHaveBeenCalledWith('srv-2', '');
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+    await expectCancelledToast();
+  });
+
+  it('the Cancel all button cancels the same run and shows the same toast', async () => {
+    await translating('srv-3');
+    const btn = [...target.querySelectorAll('button')].find((b) =>
+      (b.textContent ?? '').includes(en.screenshot.cancelAll),
+    );
+    expect(btn, 'no Cancel all button').toBeDefined();
+    btn!.click();
+    await flush();
+    expect(h.cancel).toHaveBeenCalledWith('srv-3', '');
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+    await expectCancelledToast();
   });
 });

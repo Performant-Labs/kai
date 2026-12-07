@@ -21,3 +21,9 @@
 - **Assumed:** Adding the toast to the existing "Cancel all" button is in scope, because U named it as the preferred fix ("ideally Cancel all too") and A4 calls Esc "Same as the existing Cancel all ... and the toast shows". The per-engine Cancel is left without a toast, because A4 covers only the whole run.
 - **Hedged:** No authored test asserts the toast on this path; the existing A4 test checks only `CancelTranslate('srv-2', '')`. T may want to add a toast assertion in Phase 7.
 - **Evidence:** `bash scripts/test-unit.sh` exits 0 (frontend 999/999), and prettier is clean on the changed file.
+
+## Phase 7 rework round 2 (GREEN) - T - 2026-12-07
+- **Decided:** F's `cancelAll()` toast is right and needs no production change. I added the toast coverage F said was missing: the A4 describe in `mountedScreenshotStop.test.ts` now has two tests (Esc and the Cancel all button), each asserting one `CancelTranslate(<run id>, '')` and the "Cancelled" toast. Test only.
+- **Assumed:** The per-engine Cancel keeps no toast (A4 covers the whole run), so I pinned nothing for it.
+- **Hedged:** Real picker Esc, Vision `VNRequest.cancel()` and the Foundation Models unwind remain hand checks for the 0.7.1 smoke matrix.
+- **Evidence:** `bash scripts/test-unit.sh` exit 0 (632 Go ok, frontend 1000/1000). Removing `showToast` from `cancelAll()` made both new tests fail with `no "Cancelled" toast`; production restored byte for byte.
