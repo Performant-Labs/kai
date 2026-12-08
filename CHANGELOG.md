@@ -26,7 +26,7 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 ### Known Issues
 - The HTTP log (on by default) writes each engine request's headers to `~/.kai/data/httplog.db` without redacting them, so the OpenAI, Anthropic and Gemini API keys you save are stored there in plain text for 30 days, although Settings keeps them encrypted. Until it is fixed, turn the HTTP log off if you use those engines, and delete `httplog.db` if a key in it matters ([#255](https://github.com/Performant-Labs/kai/issues/255)).
-- Alt-A in WhatsApp can translate what was already on the clipboard instead of the highlighted text. Not yet re-checked on 0.7.1 ([#176](https://github.com/Performant-Labs/kai/issues/176)).
+- Alt+A in WhatsApp can translate what was already on the clipboard instead of the highlighted text. Not yet re-checked on 0.7.1 ([#176](https://github.com/Performant-Labs/kai/issues/176)).
 - The Settings window has been reported to disappear when you switch to another app. Part of the original report no longer matches the app, and it has not been reproduced on 0.7.1 ([#155](https://github.com/Performant-Labs/kai/issues/155)).
 - Permissions are granted to the app's signing identity. Releases since 0.5.0 are signed with the "Kai Release" certificate, so updating should keep the grants, but that is not yet verified on other Macs ([#36](https://github.com/Performant-Labs/kai/issues/36)). If Alt+A stops copying after an update, remove Kai from Accessibility and add it again.
 
