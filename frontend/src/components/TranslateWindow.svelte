@@ -1212,6 +1212,14 @@
     persistLangs();
   }
 
+  // A new destination translates the source again, like Swap, but only with "Translate as I type"
+  // on: with it off, nothing is sent (perhaps to a paid engine) until the user asks.
+  function onTargetPicked(ev: Event) {
+    onLangPicked(ev);
+    toLang = (ev.currentTarget as HTMLSelectElement).value as TranslateLang;
+    if ($autoTranslateOn) void doTranslate();
+  }
+
   async function learnLangVariant(lang: TranslateLang) {
     await learnFromSelection(lang, LearnLangVariant, (e) =>
       console.error(t('log.learnLangVariantFailed'), e),
@@ -2086,7 +2094,7 @@
         <select
           class="u-field u-select u-lang-select px-3 py-2 text-sm"
           bind:value={toLang}
-          onchange={onLangPicked}
+          onchange={onTargetPicked}
           aria-label={t('translate.to')}
         >
           {#each targetLanguages as l}

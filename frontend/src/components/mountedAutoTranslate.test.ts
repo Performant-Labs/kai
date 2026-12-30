@@ -366,3 +366,34 @@ describe('TranslateWindow, mounted: the history of automatic translations (issue
     expect(h.commit).not.toHaveBeenCalled();
   });
 });
+
+describe('picking another destination language', () => {
+  const pick = async (lang: string) => {
+    const select = target.querySelectorAll('select.u-lang-select')[1] as HTMLSelectElement;
+    select.value = lang;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+  };
+
+  it('translates the source again into the picked language', async () => {
+    type(TEXT, 'insertFromPaste');
+    await advance(5000);
+    const before = h.translate.mock.calls.length;
+    await pick('es-MX');
+    expect(h.translate.mock.calls.length).toBe(before + 1);
+    expect(h.translate.mock.calls[before][0]).toMatchObject({ text: TEXT, to: 'es-MX' });
+  });
+
+  it('sends nothing with "Translate as I type" off', async () => {
+    autoTranslateOn.set(false);
+    type(TEXT, 'insertFromPaste');
+    await flush();
+    await pick('es-MX');
+    expect(h.translate).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing for a blank source', async () => {
+    await pick('es-MX');
+    expect(h.translate).not.toHaveBeenCalled();
+  });
+});
