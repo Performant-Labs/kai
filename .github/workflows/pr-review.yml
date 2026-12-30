@@ -2,12 +2,9 @@
 # branches of this repository (never from forks, so no key or token is ever
 # exposed to outside code), and on a `/review` comment from a collaborator.
 #
-# The reviewer is Claude, through the Claude Code CLI (#190), the same path as the
-# default reviewer of Performant-Labs/playbook's pr-review-reusable.yml. Kai is public
-# and cannot call that private workflow, so the steps are copied here with the same pins
-# and guards. The token is the org secret CLAUDE_CODE_OAUTH_TOKEN (a `claude setup-token`
-# subscription token), shared with this repository. With the token absent, the review
-# falls back to the API path: glm-5.3 on the z.ai GLM Coding Plan (repo secret ZAI_API_KEY).
+# The reviewer is glm-5.4 on the z.ai GLM Coding Plan (repo secret ZAI_API_KEY), falling back
+# to glm-5.3-flash. To review with Claude through the Claude Code CLI instead, set the repository
+# variable PR_REVIEW_BACKEND to claude-cli (needs the CLAUDE_CODE_OAUTH_TOKEN secret).
 name: PR-Agent Review
 
 on:
@@ -42,11 +39,11 @@ jobs:
         env:
           # Only whether the token EXISTS is read here, never its value.
           CLAUDE_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          BACKEND_CHOICE: ${{ vars.PR_REVIEW_BACKEND }}
         run: |
-          if [ "$CLAUDE_TOKEN_SET" = "true" ]; then
+          if [ "$BACKEND_CHOICE" = "claude-cli" ] && [ "$CLAUDE_TOKEN_SET" = "true" ]; then
             echo "backend=claude-cli" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN is not available to this repository; reviewing with glm-5.3 on z.ai"
             echo "backend=api" >> "$GITHUB_OUTPUT"
           fi
 
@@ -134,11 +131,11 @@ jobs:
 
       # Pinned to the v0.50.0 release commit: a mutable ref would let a compromised
       # update read the model key. Bump it deliberately.
-      - name: PR-Agent review (glm-5.3 on z.ai, when the Claude token is absent)
+      - name: PR-Agent review (glm-5.4 on z.ai)
         if: steps.cfg.outputs.backend == 'api'
         uses: qodo-ai/pr-agent@e673a02076ce09a4726c3d0c3cc85780e59ca52b # v0.50.0
         env:
-          CONFIG.MODEL: openai/glm-5.3
+          CONFIG.MODEL: openai/glm-5.4
           CONFIG.FALLBACK_MODELS: '["openai/glm-5.3-flash"]'
           CONFIG.AI_TIMEOUT: "600"
           OPENAI.API_BASE: https://api.z.ai/api/coding/paas/v4

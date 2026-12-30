@@ -12,7 +12,7 @@ project:
 # reusable workflow), so the model keys below only record them. The reviewer instructions live in .pr_agent.toml.
 pr_agent:
   claude_model: "claude-opus-5-5"
-  model: "openai/glm-5.3"   # API path when the Claude token is absent; was deepseek/deepseek-v4-pro
+  model: "openai/glm-5.4"  # z.ai GLM Coding Plan (ZAI_API_KEY)
   high_stakes_label: "high-stakes"   # app launch / migrations / hotkeys / updater / engine keys
   skip_docs_only: true               # docs-only diffs (e.g. comment sweeps) skip the review
   score_labels: true
