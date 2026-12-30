@@ -7,6 +7,12 @@ Format and release steps: [`docs/releasing.md`](docs/releasing.md). Add a line u
 
 ## [Unreleased]
 
+### Added
+- Italian can be picked as a source or destination language (#260).
+
+### Bug Fixes
+- Translate window: with "Translate as I type" on, picking another destination language now translates the source text again. It used to keep the old translation until you pressed Translate or edited the text.
+
 ## [0.7.1] - 2026-12-07
 
 <!-- changelog-skip: #242 #221 #247 (Wails server mode compiles for headless UI walkthroughs, test hygiene and removed orphaned CI files: no change to the app) -->
