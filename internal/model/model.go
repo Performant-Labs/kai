@@ -40,6 +40,7 @@ const (
 	KO   Language = "ko"    // Korean
 	FR   Language = "fr"    // French
 	DE   Language = "de"    // German
+	IT   Language = "it"    // Italian
 	ES   Language = "es"    // Spanish (recognized base of the Spanish dialects; not selectable)
 	ESMX Language = "es-MX" // Spanish (Mexico)
 	PT   Language = "pt"    // Portuguese (recognized base of the Portuguese dialects; not selectable)
@@ -54,7 +55,7 @@ const (
 // Recognized is a superset of selectable: see selectableExcluded.
 // The selectable dropdowns lead with English, Spanish (Mexico), Portuguese (Portugal) (issue
 // #165, principal, 2026-09-28); Chinese stays last (principal, 2026-09-26).
-var allLanguages = []Language{Auto, EN, ES, ESMX, PT, PTPT, PTBR, JA, KO, FR, DE, RU, ZH}
+var allLanguages = []Language{Auto, EN, ES, ESMX, PT, PTPT, PTBR, JA, KO, FR, DE, IT, RU, ZH}
 
 // selectableExcluded lists recognized languages that are NOT offered in the language
 // dropdowns: the bare bases of a dialect family. Detection emits them on every auto send and

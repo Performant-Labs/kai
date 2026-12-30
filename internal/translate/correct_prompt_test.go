@@ -19,6 +19,7 @@ func TestCorrectionInstructionsNameTheVariant(t *testing.T) {
 		model.EN:   "English",
 		model.ZH:   "Chinese",
 		model.FR:   "French",
+		model.IT:   "Italian",
 	}
 	for lang, name := range cases {
 		got := CorrectionInstructions(lang)

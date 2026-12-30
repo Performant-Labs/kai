@@ -268,6 +268,11 @@ export enum Language {
     DE = "de",
 
     /**
+     * Italian
+     */
+    IT = "it",
+
+    /**
      * Spanish (recognized base of the Spanish dialects; not selectable)
      */
     ES = "es",

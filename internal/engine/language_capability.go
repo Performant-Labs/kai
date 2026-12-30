@@ -61,7 +61,7 @@ var languageRegistry = map[string]map[model.Language]LanguageCapability{
 	// per-engine failure reporting surfaces (model.ErrorKindPair).
 	"apple": {
 		model.ZH: yes("zh-Hans"), model.EN: yes("en"), model.JA: yes("ja"), model.KO: yes("ko"),
-		model.FR: yes("fr"), model.DE: yes("de"), model.RU: yes("ru"),
+		model.FR: yes("fr"), model.DE: yes("de"), model.IT: yes("it"), model.RU: yes("ru"),
 		model.ES: yes("es"), model.ESMX: yes("es-MX"),
 		model.PT: yes("pt"), model.PTBR: yes("pt-BR"), model.PTPT: yes("pt-PT"),
 	},
@@ -88,7 +88,7 @@ var languageRegistry = map[string]map[model.Language]LanguageCapability{
 	// target; engines that honor es-MX (apple on macOS 27, an LLM) return the real dialect.
 	"google": {
 		model.ZH: yes("zh-CN"), model.EN: yes("en"), model.JA: yes("ja"), model.KO: yes("ko"),
-		model.FR: yes("fr"), model.DE: yes("de"), model.RU: yes("ru"),
+		model.FR: yes("fr"), model.DE: yes("de"), model.IT: yes("it"), model.RU: yes("ru"),
 		model.ES: yes("es"), model.ESMX: yes("es"),
 		model.PT: yes("pt"), model.PTBR: yes("pt-BR"), model.PTPT: yes("pt-PT"),
 	},
@@ -100,7 +100,7 @@ var languageRegistry = map[string]map[model.Language]LanguageCapability{
 	// codes. Not exercised live (needs an API key).
 	"deepl": {
 		model.ZH: yes("ZH"), model.EN: yes("EN"), model.JA: yes("JA"), model.KO: yes("KO"),
-		model.FR: yes("FR"), model.DE: yes("DE"), model.RU: yes("RU"),
+		model.FR: yes("FR"), model.DE: yes("DE"), model.IT: yes("IT"), model.RU: yes("RU"),
 		model.ES: yes("ES"), model.ESMX: no,
 		model.PT: yes("PT"), model.PTBR: yes("PT-BR"), model.PTPT: yes("PT-PT"),
 	},
@@ -115,19 +115,19 @@ var languageRegistry = map[string]map[model.Language]LanguageCapability{
 	// the dialects are not offered as targets.
 	"baidu": {
 		model.ZH: yes("zh"), model.EN: yes("en"), model.JA: yes("jp"), model.KO: yes("kor"),
-		model.FR: yes("fra"), model.DE: yes("de"), model.RU: yes("ru"),
+		model.FR: yes("fra"), model.DE: yes("de"), model.IT: yes("it"), model.RU: yes("ru"),
 		model.ES: yes("spa"), model.ESMX: no,
 		model.PT: yes("pt"), model.PTBR: no, model.PTPT: no,
 	},
 	"tencent": {
 		model.ZH: yes("zh"), model.EN: yes("en"), model.JA: yes("ja"), model.KO: yes("ko"),
-		model.FR: yes("fr"), model.DE: yes("de"), model.RU: yes("ru"),
+		model.FR: yes("fr"), model.DE: yes("de"), model.IT: yes("it"), model.RU: yes("ru"),
 		model.ES: yes("es"), model.ESMX: no,
 		model.PT: yes("pt"), model.PTBR: no, model.PTPT: no,
 	},
 	"youdao": {
 		model.ZH: yes("zh-CHS"), model.EN: yes("en"), model.JA: yes("ja"), model.KO: yes("ko"),
-		model.FR: yes("fr"), model.DE: yes("de"), model.RU: yes("ru"),
+		model.FR: yes("fr"), model.DE: yes("de"), model.IT: yes("it"), model.RU: yes("ru"),
 		model.ES: yes("es"), model.ESMX: no,
 		model.PT: yes("pt"), model.PTBR: no, model.PTPT: no,
 	},
@@ -138,6 +138,7 @@ var languageRegistry = map[string]map[model.Language]LanguageCapability{
 var llmLanguages = map[model.Language]LanguageCapability{
 	model.ZH: yes(string(model.ZH)), model.EN: yes(string(model.EN)), model.JA: yes(string(model.JA)),
 	model.KO: yes(string(model.KO)), model.FR: yes(string(model.FR)), model.DE: yes(string(model.DE)),
+	model.IT: yes(string(model.IT)),
 	model.RU: yes(string(model.RU)),
 	model.ES: yes(string(model.ES)), model.ESMX: yes(string(model.ESMX)),
 	model.PT: yes(string(model.PT)), model.PTBR: yes(string(model.PTBR)), model.PTPT: yes(string(model.PTPT)),
