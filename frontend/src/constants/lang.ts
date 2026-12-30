@@ -44,6 +44,7 @@ export const ALL_TRANSLATE_LANGS: TranslateLang[] = [
   Language.KO,
   Language.FR,
   Language.DE,
+  Language.IT,
   Language.RU,
   // Chinese last, matching the backend order (principal, 2026-09-26).
   Language.ZH,

@@ -26,6 +26,7 @@ var correctionLanguageNames = map[model.Language]string{
 	model.KO:   "Korean",
 	model.FR:   "French",
 	model.DE:   "German",
+	model.IT:   "Italian",
 	model.RU:   "Russian",
 }
 
